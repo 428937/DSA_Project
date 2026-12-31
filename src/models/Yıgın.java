@@ -2,13 +2,17 @@ package models;
 
 import java.io.Serializable;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
+import java.util.Objects;
 
 // Yıgın (Stack) - LIFO (Last In First Out) veri yapısı
 public class Yıgın<T> implements Serializable, Iterable<T> {
     private static final long serialVersionUID = 1L;
     
     // İç sınıf: Düğüm
-    private class Dugum {
+    private class Dugum implements Serializable {
+        private static final long serialVersionUID = 1L;
+        @SuppressWarnings("serial")
         T veri;
         Dugum onceki;
         
@@ -64,7 +68,7 @@ public class Yıgın<T> implements Serializable, Iterable<T> {
     public boolean içeriyor(T veri) {
         Dugum mevcut = tepe;
         while (mevcut != null) {
-            if (mevcut.veri.equals(veri)) {
+            if (Objects.equals(mevcut.veri, veri)) {
                 return true;
             }
             mevcut = mevcut.onceki;
@@ -72,6 +76,28 @@ public class Yıgın<T> implements Serializable, Iterable<T> {
         return false;
     }
     
+    public int boyut() {
+        return boyut;
+    }
+
+    public void temizle() {
+        tepe = null;
+        boyut = 0;
+    }
+
+    public void enEskiyiCikar() {
+        if (boyut <= 1) {
+            temizle();
+            return;
+        }
+        Dugum mevcut = tepe;
+        while (mevcut.onceki.onceki != null) {
+            mevcut = mevcut.onceki;
+        }
+        mevcut.onceki = null;
+        boyut--;
+    }
+
     // Yıgını kopyala
     public Yıgın<T> kopyala() {
         Yıgın<T> kopya = new Yıgın<>();
@@ -106,6 +132,9 @@ public class Yıgın<T> implements Serializable, Iterable<T> {
             
             @Override
             public T next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
                 T veri = mevcut.veri;
                 mevcut = mevcut.onceki;
                 return veri;

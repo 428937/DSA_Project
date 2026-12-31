@@ -1,141 +1,85 @@
-# DSA_Project: Real Estate Listing Application
+# DSA Project · Real Estate Listings
 
-A comprehensive Data Structures and Algorithms project implementing a real estate listing application with advanced searching, filtering, sorting, and management features using various data structures learned in DSA course.
+A Java Swing desktop application for managing real estate listings. Built for a Data Structures and Algorithms course, it connects custom collections and search and sort algorithms to a Turkish-language interface and a local data file.
 
-## Project Overview
+![Emlak İlanları desktop window showing sample listings](docs/emlak-ilanlari.png)
 
-This application demonstrates the practical implementation of fundamental data structures and algorithms in a real-world scenario. Users can manage property listings, search, filter, sort, and maintain a favorites list.
+## Run locally
 
-## Features
+Install **JDK 17 or newer** and open a terminal in a graphical desktop session. The application has no external dependencies.
 
-- **Property Management**: Add, update, delete, and view property listings
-- **Advanced Search**: Search properties by name, location, and price range.
-- **Filtering**: Filter properties by property type, location, and price range
-- **Sorting**: Sort properties by price (ascending/descending), area, price-to-area ratio
-- **Favorites System**: Add/remove properties to/from favorites list with persistent storage
-- **Statistics Dashboard**: View key metrics and analytics about listings
-- **User-Friendly GUI**: Built with Java Swing for intuitive interaction
-- **Data Persistence**: Save and load listings from file storage
-
-## Data Structures Used
-
-1. **Linked List**: Core storage for property listings with dynamic insertion/deletion
-2. **Queue**: Used for recent activity tracking and processing property requests
-3. **Stack**: Undo/Redo functionality for operations
-4. **Binary Search Tree**: Efficient searching and sorting of properties
-5. **Hash-based Collections**: For quick property lookup by ID
-
-## Algorithms Implemented
-
-1. **Linear Search**: Search properties by name
-2. **Binary Search**: Quick search on sorted data
-3. **Bubble Sort**: Basic sorting demonstration
-4. **Quick Sort**: Efficient sorting for large datasets
-5. **Merge Sort**: Stable sorting for property listings
-6. **Tree Traversal**: In-order, Pre-order, Post-order traversals for BST
-
-## Project Structure
-
+```sh
+git clone https://github.com/428937/DSA_Project.git
+cd DSA_Project
 ```
-DSA_Project/
-├── src/
-│   ├── models/
-│   │   ├── Emlak.java                 # Property model class
-│   │   ├── BaglıListe.java            # Linked list implementation
-│   │   ├── Kuyruk.java                # Queue implementation
-│   │   ├── Yıgın.java                 # Stack implementation
-│   │   ├── IkiliAramaAgaci.java       # Binary search tree implementation
-│   │   └── AramaVeSiralamaAlg.java    # Search and sort algorithms
-│   ├── ui/
-│   │   ├── AnaEkran.java              # Main window GUI
-│   │   ├── IlanEkleDialog.java        # Add property dialog
-│   │   ├── IlanGuncelleDialog.java    # Update property dialog
-│   │   ├── AramaFiltrelePanel.java    # Search and filter panel
-│   │   └── FavoriListesiPanel.java    # Favorites panel
-│   ├── yonetici/
-│   │   ├── EmlakYoneticisi.java       # Application manager
-│   │   ├── VeriYukleme.java           # Data loading/saving
-│   │   └── GeriyeAlYineleSistemi.java # Undo/Redo system
-│   └── Main.java                       # Application entry point
-├── data/
-│   └── ilanlar.txt                    # Persistent data storage
-├── README.md
-├
-   ```bash
-   git clone https://github.com/428937/DSA_Project.git
-   cd DSA_Project
-   ```
-3. Compile the project:
-   ```bash
-   javac -d bin src/**/*.java
-   ```
-4. Run the application:
-   ```bash
-   java -cp bin Main
-   ```
 
-## Usage Guide
+**Linux and macOS**
 
-### Adding Properties
-1. Click "Yeni İlan Ekle" button
-2. Fill in property details (name, location, price, area, type)
-3. Click "Kaydet" to save
+```sh
+javac --release 17 -encoding UTF-8 -d bin src/Main.java src/models/*.java src/ui/*.java src/yonetici/*.java
+java -cp bin Main
+```
 
-### Searching Properties
-- Use the search bar to find properties by name
-- Enter search term and click "Ara"
+**Windows PowerShell**
 
-### Filtering Properties
-- Select filters (property type, location, price range)
-- Click "Filtrele" to apply filters
+```powershell
+$sources = @(Get-ChildItem src -Recurse -Filter '*.java' -File | ForEach-Object FullName)
+javac --release 17 -encoding UTF-8 -d bin $sources
+java -cp bin Main
+```
 
-### Sorting Properties
-- Click on column headers to sort by that attribute
-- Available sorts: By Price, By Area, By Price-to-Area Ratio
+The first launch starts with an empty list. To explore with six fictional listings, launch with a copy of the sample file.
 
-### Managing Favorites
-- Click heart icon on any property to add/remove from favorites
-- View all favorites in the "Favoriler" tab
+| Shell | Demo command |
+| --- | --- |
+| Linux / macOS | `mkdir -p data && cp examples/ilanlar.txt data/demo.txt && java -cp bin Main --data data/demo.txt` |
+| Windows PowerShell | `New-Item -ItemType Directory -Force data \| Out-Null; Copy-Item examples/ilanlar.txt data/demo.txt; java -cp bin Main --data data/demo.txt` |
 
-### Undo/Redo
-- Use Ctrl+Z for undo, Ctrl+Y for redo operations
+## What you can do
 
-## Technical Details
+- **İlanlar** lets you add, inspect, edit, and delete listings. Click a table header to sort by that column.
+- **Arama ve Filtreleme** combines case-insensitive Turkish name and location searches with property type, inclusive price bounds, and inclusive area bounds. Blank bounds leave the range open. The sort menu applies to the filtered results.
+- **Favoriler** lets you remove the selected favorite or clear the list in one undoable operation. The toolbar toggles the selected listing's favorite status.
+- **İstatistikler** shows listing and favorite counts, average price and area, the price range, and up to ten recent operations in the current session.
+- Use **Geri Al** and **Yinele** or **Ctrl+Z** and **Ctrl+Y** outside text fields. The current session retains up to 50 undoable changes. Numeric input accepts a decimal comma or decimal point without thousands separators.
 
-### Time Complexity Analysis
+## Data structures in use
 
-| Operation | Data Structure | Complexity |
-|-----------|----------------|------------|
-| Add Property | Linked List | O(1) |
-| Delete Property | Linked List | O(n) |
-| Search (Linear) | Linked List | O(n) |
-| Search (Binary) | BST | O(log n) |
-| Sorted Display | Quick Sort | O(n log n) |
-| Favorites Storage | Queue | O(1) amortized |
+| Structure or algorithm | Application and complexity |
+| --- | --- |
+| Singly linked list | Stores listings in display order. Appending is O(1). Looking up an ID or filtering the collection takes O(n) record visits. |
+| Stack | Two custom stacks track undo and redo. Moving the top entry takes O(1). Pruning the oldest entry scans at most 51 entries. |
+| Queue | A bounded FIFO queue keeps the last ten successful operations. Enqueue and dequeue are O(1). |
+| Binary search tree | Indexes listings by price and then ID so equal-price listings remain distinct. Median-first rebuilding keeps the index height O(log n). Reading an extreme takes O(log n). |
+| Merge Sort | Sorts filtered listings by price in O(k log k) for k results. The algorithms class also demonstrates linear and binary search, Bubble Sort, Quick Sort, Selection Sort, and Insertion Sort. |
 
-### Algorithms Features
+A successful write rebuilds the price index in O(n log n) and saves the full listing file. Favorites are stored with the listings. The source is split into [data structures and algorithms](src/models), [application and storage logic](src/yonetici), and [Swing screens](src/ui).
 
-- **Binary Search Tree** automatically maintains sorted order
-- **Quick Sort** used for large datasets with pivot optimization
-- **Merge Sort** ensures stability for multi-key sorting
-- **Stack-based Undo**: Maintains operation history efficiently
+## Saved files
 
-## Learning Outcomes
+The default path is `data/ilanlar.txt`, relative to the working directory. Use `--data <path>` to select another file. The current UTF-8 format preserves decimal precision, blank descriptions, separators, and multiline text. Valid legacy records are upgraded on the next successful save. If a file cannot be read or contains an invalid record, the app reports the problem and preserves the file. Simultaneous sessions check for changes before saving to avoid overwriting each other's work.
 
-This project demonstrates:
-- Practical implementation of fundamental data structures
-- Algorithm selection based on use case requirements
-- GUI development with Java Swing
-- File I/O and data persistence
-- Object-oriented design principles
-- Big-O notation and complexity analysis
+## Run the tests
 
-## Course Context
+**Linux and macOS**
 
-Developed as a final project for Data Structures and Algorithms course, implementing concepts including:
-- Linked lists and dynamic data structures
-- Queue operations and applications
-- Stack operations and applications
-- Binary Search Trees and tree traversal
-- Fundamental search and sorting algorithms
-- Algorithm complexity and optimization
+```sh
+javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d bin src/Main.java src/models/*.java src/ui/*.java src/yonetici/*.java tests/*.java
+java -Djava.awt.headless=true -cp bin RegressionTests
+java -cp bin SwingSmokeTest
+```
+
+**Windows PowerShell**
+
+```powershell
+$sources = @(Get-ChildItem src, tests -Recurse -Filter '*.java' -File | ForEach-Object FullName)
+javac --release 17 -encoding UTF-8 -Xlint:all -Werror -d bin $sources
+java '-Djava.awt.headless=true' -cp bin RegressionTests
+java -cp bin SwingSmokeTest
+```
+
+The Swing smoke test needs a display. On Linux CI, it runs with `xvfb-run -a java -cp bin SwingSmokeTest`.
+
+## License
+
+[MIT](LICENSE)

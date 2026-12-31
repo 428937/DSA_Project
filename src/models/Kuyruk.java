@@ -2,13 +2,17 @@ package models;
 
 import java.io.Serializable;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
+import java.util.Objects;
 
 // Kuyruk (Queue) - FIFO (First In First Out) veri yapısı
 public class Kuyruk<T> implements Serializable, Iterable<T> {
     private static final long serialVersionUID = 1L;
     
     // İç sınıf: Düğüm
-    private class Dugum {
+    private class Dugum implements Serializable {
+        private static final long serialVersionUID = 1L;
+        @SuppressWarnings("serial")
         T veri;
         Dugum sonraki;
         
@@ -90,7 +94,7 @@ public class Kuyruk<T> implements Serializable, Iterable<T> {
     public boolean içeriyor(T veri) {
         Dugum mevcut = bas;
         while (mevcut != null) {
-            if (mevcut.veri.equals(veri)) {
+            if (Objects.equals(mevcut.veri, veri)) {
                 return true;
             }
             mevcut = mevcut.sonraki;
@@ -111,6 +115,9 @@ public class Kuyruk<T> implements Serializable, Iterable<T> {
             
             @Override
             public T next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
                 T veri = mevcut.veri;
                 mevcut = mevcut.sonraki;
                 return veri;

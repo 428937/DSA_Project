@@ -9,7 +9,9 @@ public class IkiliAramaAgaci<T extends Comparable<T>> implements Serializable {
     private static final long serialVersionUID = 1L;
     
     // İç sınıf: Ağaç Düğümü
-    private class AracDugum {
+    private class AracDugum implements Serializable {
+        private static final long serialVersionUID = 1L;
+        @SuppressWarnings("serial")
         T veri;
         AracDugum sol;
         AracDugum sag;

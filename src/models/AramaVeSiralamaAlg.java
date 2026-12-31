@@ -1,7 +1,9 @@
 package models;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.ListIterator;
 
 // Arama ve Sıralama Algoritmaları
 public class AramaVeSiralamaAlg {
@@ -74,41 +76,43 @@ public class AramaVeSiralamaAlg {
     }
     
     private static <T extends Comparable<T>> void hizliSiraYardımcı(T[] dizi, int sol, int sag) {
-        if (sol < sag) {
-            int pivotIndeksi = bolum(dizi, sol, sag);
-            hizliSiraYardımcı(dizi, sol, pivotIndeksi - 1);
-            hizliSiraYardımcı(dizi, pivotIndeksi + 1, sag);
-        }
-    }
-    
-    private static <T extends Comparable<T>> int bolum(T[] dizi, int sol, int sag) {
-        T pivot = dizi[sag];
-        int i = sol - 1;
-        
-        for (int j = sol; j < sag; j++) {
-            if (dizi[j].compareTo(pivot) < 0) {
-                i++;
-                // Swap
-                T gecici = dizi[i];
-                dizi[i] = dizi[j];
-                dizi[j] = gecici;
+        while (sol < sag) {
+            T pivot = dizi[sol + (sag - sol) / 2];
+            int kucuk = sol;
+            int mevcut = sol;
+            int buyuk = sag;
+            while (mevcut <= buyuk) {
+                int karsilastirma = dizi[mevcut].compareTo(pivot);
+                if (karsilastirma < 0) {
+                    degistir(dizi, kucuk++, mevcut++);
+                } else if (karsilastirma > 0) {
+                    degistir(dizi, mevcut, buyuk--);
+                } else {
+                    mevcut++;
+                }
+            }
+            // Küçük bölümü özyinelemeli sırala, büyük bölümü döngüde işle.
+            if (kucuk - sol < sag - buyuk) {
+                hizliSiraYardımcı(dizi, sol, kucuk - 1);
+                sol = buyuk + 1;
+            } else {
+                hizliSiraYardımcı(dizi, buyuk + 1, sag);
+                sag = kucuk - 1;
             }
         }
-        
-        // Pivot'u doğru yere koy
-        T gecici = dizi[i + 1];
-        dizi[i + 1] = dizi[sag];
-        dizi[sag] = gecici;
-        
-        return i + 1;
     }
-    
+
+    private static <T> void degistir(T[] dizi, int birinci, int ikinci) {
+        T gecici = dizi[birinci];
+        dizi[birinci] = dizi[ikinci];
+        dizi[ikinci] = gecici;
+    }
+
     // Birleştirme Sıralaması (Merge Sort) - O(n log n) her zaman - Stabil
     public static <T extends Comparable<T>> void birlestirmeSira(T[] dizi) {
         if (dizi.length <= 1) return;
         
-        @SuppressWarnings("unchecked")
-        T[] yardimci = (T[]) new Comparable[dizi.length];
+        T[] yardimci = Arrays.copyOf(dizi, dizi.length);
         birlestirmeSiraYardımcı(dizi, 0, dizi.length - 1, yardimci);
     }
     
@@ -186,18 +190,16 @@ public class AramaVeSiralamaAlg {
         if (liste.size() <= 1) return;
         
         @SuppressWarnings("unchecked")
-        T[] dizi = (T[]) new Comparable[liste.size()];
-        for (int i = 0; i < liste.size(); i++) {
-            dizi[i] = liste.get(i);
-        }
-        
+        T[] dizi = (T[]) liste.toArray(Comparable<?>[]::new);
         birlestirmeSira(dizi);
-        
-        for (int i = 0; i < liste.size(); i++) {
-            liste.set(i, dizi[i]);
+
+        ListIterator<T> iterator = liste.listIterator();
+        for (T veri : dizi) {
+            iterator.next();
+            iterator.set(veri);
         }
     }
-    
+
     // Ters sıralama (Descending)
     public static <T extends Comparable<T>> void tersSira(T[] dizi) {
         hizliSira(dizi);

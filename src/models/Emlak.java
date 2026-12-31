@@ -30,6 +30,18 @@ public class Emlak implements Serializable, Comparable<Emlak> {
         this.eklemeTarihi = System.currentTimeMillis();
     }
     
+    public Emlak(Emlak kaynak) {
+        this(kaynak.id, kaynak.ad, kaynak.konum, kaynak.fiyat, kaynak.alan, kaynak.tip, kaynak.aciklama);
+        favorilerde = kaynak.favorilerde;
+        eklemeTarihi = kaynak.eklemeTarihi;
+    }
+
+    public static boolean gecerliBilgiler(String ad, String konum, double fiyat, double alan, String tip) {
+        return ad != null && !ad.isBlank() && konum != null && !konum.isBlank()
+                && tip != null && !tip.isBlank() && Double.isFinite(fiyat) && fiyat > 0
+                && Double.isFinite(alan) && alan > 0 && Double.isFinite(fiyat / alan);
+    }
+
     // Getters ve Setters
     public int getId() {
         return id;
@@ -111,7 +123,8 @@ public class Emlak implements Serializable, Comparable<Emlak> {
     // Comparable arayüzü - Fiyata göre karşılaştırma
     @Override
     public int compareTo(Emlak diger) {
-        return Double.compare(this.fiyat, diger.fiyat);
+        int fiyatSirasi = Double.compare(fiyat, diger.fiyat);
+        return fiyatSirasi == 0 ? Integer.compare(id, diger.id) : fiyatSirasi;
     }
     
     // Eşitlik kontrolü
@@ -131,6 +144,6 @@ public class Emlak implements Serializable, Comparable<Emlak> {
     // String gösterimi
     @Override
     public String toString() {
-        return String.format("%s - %s (₺%.0f, %d m²)", ad, konum, fiyat, (int)alan);
+        return String.format(java.util.Locale.forLanguageTag("tr-TR"), "%s — %s · %,.2f ₺ · %,.2f m²", ad, konum, fiyat, alan);
     }
 }

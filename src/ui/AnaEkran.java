@@ -2,243 +2,295 @@ package ui;
 
 import models.Emlak;
 import yonetici.EmlakYoneticisi;
+import yonetici.EmlakYoneticisi.Istatistikler;
+
 import javax.swing.*;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
-import java.util.List;
+import java.io.UncheckedIOException;
+import java.text.NumberFormat;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
 
-// Ana Ekran - Uygulamanın Ana Penceresi
-public class AnaEkran extends JFrame {
-    private EmlakYoneticisi yonetici;
-    private JTable emlakTablosu;
-    private DefaultTableModel tabloModel;
-    private JLabel toplamBilgiLabel;
-    private JLabel secilenLabel;
-    private JButton ekleButonu;
-    private JButton guncelleButonu;
-    private JButton silButonu;
-    private JButton favoriButonu;
-    private JButton gerialButonu;
-    private JButton yineleButonu;
-    private JTabbedPane tabPanel;
-    private AramaFiltrelePanel aramaPanel;
-    private FavoriListesiPanel favoriPanel;
-    private Emlak secilenEmlak;
-    
-    public AnaEkran() {
-        this.yonetici = new EmlakYoneticisi();
-        this.secilenEmlak = null;
-        
-        pencereAyarla();
-        arayuzuOlustur();
-        verileriBilgisiniGuncelle();
-        
-        setVisible(true);
-    }
-    
-    private void pencereAyarla() {
-        setTitle("Emlak Listeleme Uygulaması");
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(1200, 700);
-        setLocationRelativeTo(null);
-        setExtendedState(JFrame.MAXIMIZED_BOTH);
-    }
-    
-    private void arayuzuOlustur() {
-        JPanel anaPanel = new JPanel(new BorderLayout(10, 10));
-        anaPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        
-        JPanel ustPanel = new JPanel(new BorderLayout(10, 10));
-        ustPanel.setBackground(new Color(33, 150, 243));
-        
-        JLabel baslikLabel = new JLabel("Emlak Listeleme Yönetim Sistemi");
-        baslikLabel.setFont(new Font("Arial", Font.BOLD, 20));
-        baslikLabel.setForeground(Color.WHITE);
-        baslikLabel.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
-        ustPanel.add(baslikLabel, BorderLayout.WEST);
-        
-        JPanel toolbarPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
-        toolbarPanel.setBackground(new Color(33, 150, 243));
-        
-        ekleButonu = yeniButonOlustur("Yeni İlan Ekle", new Color(76, 175, 80), e -> ilanEkleIslem());
-        guncelleButonu = yeniButonOlustur("Güncelle", new Color(33, 150, 243), e -> ilanGuncelleIslem());
-        silButonu = yeniButonOlustur("Sil", new Color(244, 67, 54), e -> ilanSilIslem());
-        favoriButonu = yeniButonOlustur("Favori Ekle/Çıkar", new Color(255, 152, 0), e -> favoriToggle());
-        gerialButonu = yeniButonOlustur("Geri Al (Ctrl+Z)", new Color(158, 158, 158), e -> gerialYap());
-        yineleButonu = yeniButonOlustur("Yinele (Ctrl+Y)", new Color(158, 158, 158), e -> yineleYap());
-        
-        toolbarPanel.add(ekleButonu);
-        toolbarPanel.add(guncelleButonu);
-        toolbarPanel.add(silButonu);
-        toolbarPanel.add(favoriButonu);
-        toolbarPanel.add(gerialButonu);
-        toolbarPanel.add(yineleButonu);
-        
-        ustPanel.add(toolbarPanel, BorderLayout.CENTER);
-        anaPanel.add(ustPanel, BorderLayout.NORTH);
-        
-        tabPanel = new JTabbedPane();
-        tabPanel.setFont(new Font("Arial", Font.BOLD, 12));
-        
-        JPanel anaListePanel = new JPanel(new BorderLayout(10, 10));
-        tabloModel = new DefaultTableModel(new String[]{"ID", "Ad", "Konum", "Fiyat (₺)", "Alan (m²)", "Tip", "Oran (₺/m²)"}, 0) {
-            public boolean isCellEditable(int row, int column) { return false; }
+@SuppressWarnings("serial")
+public final class AnaEkran extends JFrame {
+    private final EmlakYoneticisi yonetici;
+    private final NumberFormat sayi = NumberFormat.getNumberInstance(Locale.forLanguageTag("tr-TR"));
+    private final JTabbedPane sekmeler = new JTabbedPane();
+    private final JLabel durum = new JLabel(" ");
+    private final JLabel ozet = new JLabel(" ");
+    private final DefaultListModel<String> etkinlikModeli = new DefaultListModel<>();
+    private final DefaultTableModel tabloModeli = new DefaultTableModel(
+            new String[]{"ID", "İlan adı", "Konum", "Fiyat (₺)", "Alan (m²)", "Tip", "Fiyat / m²", "Favori"}, 0) {
+        @Override
+        public boolean isCellEditable(int satir, int sutun) {
+            return false;
+        }
+
+        @Override
+        public Class<?> getColumnClass(int sutun) {
+            return switch (sutun) {
+                case 0 -> Integer.class;
+                case 3, 4, 6 -> Double.class;
+                default -> String.class;
+            };
+        }
+    };
+
+    private final JTable tablo = new JTable(tabloModeli);
+    private final JButton detay = buton("Detay", this::detayGoster);
+    private final JButton guncelle = buton("Güncelle", () -> ilanFormu(seciliIlan()));
+    private final JButton sil = buton("Sil", this::sil);
+    private final JButton favori = buton("Favoriye Ekle", this::favoriDegistir);
+    private final JButton geriAl = buton("Geri Al", this::geriAl);
+    private final JButton yinele = buton("Yinele", this::yinele);
+    private final AramaFiltrelePanel aramaPaneli;
+    private final FavoriListesiPanel favoriPaneli;
+
+    public AnaEkran(EmlakYoneticisi yonetici) {
+        super("Emlak İlanları");
+        this.yonetici = yonetici;
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+        sayi.setMaximumFractionDigits(2);
+
+        JPanel icerik = new JPanel(new BorderLayout(0, 10));
+        icerik.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
+        JPanel ust = new JPanel(new BorderLayout(0, 8));
+        JLabel baslik = new JLabel("Emlak İlanları");
+        baslik.setFont(baslik.getFont().deriveFont(Font.BOLD, 23f));
+        ust.add(baslik, BorderLayout.NORTH);
+        JPanel araclar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        araclar.add(buton("Yeni İlan Ekle", () -> ilanFormu(null)));
+        araclar.add(detay);
+        araclar.add(guncelle);
+        araclar.add(sil);
+        araclar.add(favori);
+        araclar.add(geriAl);
+        araclar.add(yinele);
+        geriAl.setToolTipText("Ctrl+Z");
+        yinele.setToolTipText("Ctrl+Y");
+        ust.add(araclar, BorderLayout.CENTER);
+        icerik.add(ust, BorderLayout.NORTH);
+
+        tablo.setAutoCreateRowSorter(true);
+        tablo.setFillsViewportHeight(true);
+        tablo.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        tablo.setRowHeight(Math.max(30, tablo.getRowHeight()));
+        tablo.setShowVerticalLines(false);
+        int[] sutunGenislikleri = {48, 252, 168, 119, 90, 91, 126, 71};
+        for (int i = 0; i < sutunGenislikleri.length; i++) {
+            tablo.getColumnModel().getColumn(i).setPreferredWidth(sutunGenislikleri[i]);
+        }
+        tablo.getColumnModel().getColumn(0).setMaxWidth(65);
+        tablo.getColumnModel().getColumn(7).setMaxWidth(85);
+        DefaultTableCellRenderer hucre = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable tablo, Object deger, boolean secili,
+                                                           boolean odak, int satir, int sutun) {
+                Object metin = deger instanceof Double sayisal ? formatla(sayisal) : deger;
+                super.getTableCellRendererComponent(tablo, metin, secili, odak, satir, sutun);
+                setHorizontalAlignment(deger instanceof Number ? SwingConstants.RIGHT : SwingConstants.LEFT);
+                setBorder(BorderFactory.createCompoundBorder(getBorder(),
+                        BorderFactory.createEmptyBorder(0, 7, 0, 7)));
+                return this;
+            }
         };
-        
-        emlakTablosu = new JTable(tabloModel);
-        emlakTablosu.setFont(new Font("Arial", Font.PLAIN, 11));
-        emlakTablosu.setRowHeight(25);
-        emlakTablosu.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        emlakTablosu.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && emlakTablosu.getSelectedRow() >= 0) {
-                int id = (int) tabloModel.getValueAt(emlakTablosu.getSelectedRow(), 0);
-                secilenEmlak = yonetici.emlakBul(id);
-                guncelleSeciliLabel();
+        tablo.setDefaultRenderer(String.class, hucre);
+        tablo.setDefaultRenderer(Number.class, hucre);
+        tablo.setDefaultRenderer(Double.class, hucre);
+        tablo.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                secimiGuncelle();
             }
         });
-        
-        JScrollPane scrollPane = new JScrollPane(emlakTablosu);
-        anaListePanel.add(scrollPane, BorderLayout.CENTER);
-        tabPanel.addTab("Ana Liste", anaListePanel);
-        
-        aramaPanel = new AramaFiltrelePanel(yonetici, this);
-        tabPanel.addTab("Arama ve Filtreleme", aramaPanel);
-        
-        favoriPanel = new FavoriListesiPanel(yonetici, this);
-        tabPanel.addTab("Favoriler", favoriPanel);
-        
-        anaPanel.add(tabPanel, BorderLayout.CENTER);
-        
-        JPanel altPanel = new JPanel(new BorderLayout(10, 10));
-        altPanel.setBackground(new Color(240, 245, 250));
-        altPanel.setBorder(BorderFactory.createEtchedBorder());
-        
-        toplamBilgiLabel = new JLabel("Toplam İlan: 0");
-        toplamBilgiLabel.setFont(new Font("Arial", Font.BOLD, 12));
-        altPanel.add(toplamBilgiLabel, BorderLayout.WEST);
-        
-        secilenLabel = new JLabel("Seçili İlan: Yok");
-        secilenLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-        altPanel.add(secilenLabel, BorderLayout.EAST);
-        
-        anaPanel.add(altPanel, BorderLayout.SOUTH);
-        add(anaPanel);
-        
-        tuşKısayollariniYükle();
-        listeyiYenile();
+        sekmeler.addTab("İlanlar", new JScrollPane(tablo));
+        aramaPaneli = new AramaFiltrelePanel(yonetici, this::secimiGuncelle);
+        sekmeler.addTab("Arama ve Filtreleme", aramaPaneli);
+        favoriPaneli = new FavoriListesiPanel(yonetici, this::secimiGuncelle, this::islemYap);
+        sekmeler.addTab("Favoriler", favoriPaneli);
+        sekmeler.addTab("İstatistikler", istatistikPaneli());
+        sekmeler.addChangeListener(e -> secimiGuncelle());
+        icerik.add(sekmeler, BorderLayout.CENTER);
+        icerik.add(durum, BorderLayout.SOUTH);
+        setContentPane(icerik);
+
+        kisayolEkle(KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK), "geriAl", geriAl);
+        kisayolEkle(KeyStroke.getKeyStroke(KeyEvent.VK_Y, InputEvent.CTRL_DOWN_MASK), "yinele", yinele);
+        // Delete yalnızca ilan tablosu odaktayken ilanı siler.
+        tablo.registerKeyboardAction(e -> sil.doClick(), KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0),
+                JComponent.WHEN_FOCUSED);
+
+        ekranYenile();
+        setMinimumSize(new Dimension(840, 510));
+        setSize(1040, 640);
+        setLocationRelativeTo(null);
     }
-    
-    private JButton yeniButonOlustur(String metin, Color renk, java.awt.event.ActionListener islem) {
-        JButton buton = new JButton(metin);
-        buton.setFont(new Font("Arial", Font.BOLD, 11));
-        buton.setBackground(renk);
-        buton.setForeground(Color.WHITE);
-        buton.setFocusPainted(false);
-        buton.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        buton.addActionListener(islem);
+
+    private static JButton buton(String etiket, Runnable islem) {
+        JButton buton = new JButton(etiket);
+        buton.addActionListener(e -> islem.run());
         return buton;
     }
-    
-    private void tuşKısayollariniYükle() {
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(e -> {
-            if (e.getID() == KeyEvent.KEY_PRESSED) {
-                if (e.isControlDown() && e.getKeyCode() == KeyEvent.VK_Z) { gerialYap(); return true; }
-                if (e.isControlDown() && e.getKeyCode() == KeyEvent.VK_Y) { yineleYap(); return true; }
-                if (e.getKeyCode() == KeyEvent.VK_DELETE && secilenEmlak != null) { ilanSilIslem(); return true; }
+
+    private void kisayolEkle(KeyStroke tus, String ad, JButton buton) {
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(tus, ad);
+        getRootPane().getActionMap().put(ad, new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (!(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+                        instanceof javax.swing.text.JTextComponent)) {
+                    buton.doClick();
+                }
             }
-            return false;
         });
     }
-    
-    private void ilanEkleIslem() {
-        IlanEkleDialog dialog = new IlanEkleDialog(this);
-        dialog.setVisible(true);
-        if (dialog.isKaydedildi()) {
-            Emlak yeniEmlak = dialog.getYeniEmlak();
-            if (yonetici.emlakEkle(yeniEmlak.getAd(), yeniEmlak.getKonum(), yeniEmlak.getFiyat(), yeniEmlak.getAlan(), yeniEmlak.getTip(), yeniEmlak.getAciklama())) {
-                listeyiYenile();
-                verileriBilgisiniGuncelle();
-                JOptionPane.showMessageDialog(this, "İlan başarıyla eklendi.", "Başarılı", JOptionPane.INFORMATION_MESSAGE);
+
+    private JPanel istatistikPaneli() {
+        JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        panel.add(ozet, BorderLayout.NORTH);
+        JScrollPane kaydirma = new JScrollPane(new JList<>(etkinlikModeli));
+        kaydirma.setBorder(BorderFactory.createTitledBorder("Son İşlemler"));
+        panel.add(kaydirma, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private void ilanFormu(Emlak mevcut) {
+        Emlak veri = new IlanDialog(this, mevcut).sonucuGetir();
+        if (veri == null) {
+            return;
+        }
+        if (mevcut == null) {
+            islemYap(() -> yonetici.emlakEkle(veri.getAd(), veri.getKonum(), veri.getFiyat(),
+                    veri.getAlan(), veri.getTip(), veri.getAciklama()));
+        } else {
+            islemYap(() -> yonetici.emlakGuncelle(veri.getId(), veri.getAd(), veri.getKonum(),
+                    veri.getFiyat(), veri.getAlan(), veri.getTip(), veri.getAciklama()));
+        }
+    }
+
+    private void sil() {
+        Emlak ilan = seciliIlan();
+        if (ilan != null && JOptionPane.showConfirmDialog(this,
+                "Seçili ilan silinsin mi?", "İlanı Sil", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+            islemYap(() -> yonetici.emlakSil(ilan.getId()));
+        }
+    }
+
+    private void favoriDegistir() {
+        Emlak ilan = seciliIlan();
+        if (ilan != null) {
+            islemYap(() -> yonetici.favoriDurumunuDegistir(ilan.getId()));
+        }
+    }
+
+    private void detayGoster() {
+        Emlak ilan = seciliIlan();
+        if (ilan == null) {
+            return;
+        }
+        JTextArea metin = new JTextArea(10, 36);
+        metin.setEditable(false);
+        metin.setLineWrap(true);
+        metin.setWrapStyleWord(true);
+        metin.setText(ilan.getAd() + "\n" + ilan.getKonum() + " · " + ilan.getTip()
+                + "\n" + formatla(ilan.getFiyat()) + " ₺ · " + formatla(ilan.getAlan()) + " m²"
+                + "\n" + formatla(ilan.getFiyatAlanOrani()) + " ₺/m²\n\n"
+                + (ilan.getAciklama().isBlank() ? "Açıklama eklenmemiş." : ilan.getAciklama()));
+        metin.setCaretPosition(0);
+        JOptionPane.showMessageDialog(this, new JScrollPane(metin), "İlan Detayı", JOptionPane.PLAIN_MESSAGE);
+    }
+
+    private void islemYap(BooleanSupplier islem) {
+        try {
+            if (islem.getAsBoolean()) {
+                ekranYenile();
+            } else {
+                JOptionPane.showMessageDialog(this, "İşlem uygulanamadı.", "İlan İşlemleri",
+                        JOptionPane.WARNING_MESSAGE);
             }
+        } catch (UncheckedIOException | IllegalStateException e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "İşlem Kaydedilemedi", JOptionPane.ERROR_MESSAGE);
         }
     }
-    
-    private void ilanGuncelleIslem() {
-        if (secilenEmlak == null) { JOptionPane.showMessageDialog(this, "Lütfen güncellenecek bir ilan seçiniz.", "Uyarı", JOptionPane.WARNING_MESSAGE); return; }
-        IlanGuncelleDialog dialog = new IlanGuncelleDialog(this, secilenEmlak);
-        dialog.setVisible(true);
-        if (dialog.isGuncellendi()) {
-            yonetici.emlakGuncelle(secilenEmlak.getId(), secilenEmlak.getAd(), secilenEmlak.getKonum(), secilenEmlak.getFiyat(), secilenEmlak.getAlan(), secilenEmlak.getTip(), secilenEmlak.getAciklama());
-            listeyiYenile();
-            verileriBilgisiniGuncelle();
-            JOptionPane.showMessageDialog(this, "İlan başarıyla güncellendi.", "Başarılı", JOptionPane.INFORMATION_MESSAGE);
+
+    private void geriAl() {
+        islemYap(yonetici::gerialYap);
+    }
+
+    private void yinele() {
+        islemYap(yonetici::yineleYap);
+    }
+
+    private Emlak tablodakiSecim() {
+        int satir = tablo.getSelectedRow();
+        if (satir < 0) {
+            return null;
         }
+        return yonetici.emlakBul((Integer) tabloModeli.getValueAt(tablo.convertRowIndexToModel(satir), 0));
     }
-    
-    private void ilanSilIslem() {
-        if (secilenEmlak == null) { JOptionPane.showMessageDialog(this, "Lütfen silinecek bir ilan seçiniz.", "Uyarı", JOptionPane.WARNING_MESSAGE); return; }
-        int sonuc = JOptionPane.showConfirmDialog(this, "İlanı silmek istediğinizden emin misiniz?", "Onay", JOptionPane.YES_NO_OPTION);
-        if (sonuc == JOptionPane.YES_OPTION) {
-            yonetici.emlakSil(secilenEmlak.getId());
-            secilenEmlak = null;
-            listeyiYenile();
-            verileriBilgisiniGuncelle();
-            JOptionPane.showMessageDialog(this, "İlan başarıyla silindi.", "Başarılı", JOptionPane.INFORMATION_MESSAGE);
-        }
+
+    private Emlak seciliIlan() {
+        return switch (sekmeler.getSelectedIndex()) {
+            case 0 -> tablodakiSecim();
+            case 1 -> aramaPaneli.seciliIlan();
+            case 2 -> favoriPaneli.seciliIlan();
+            default -> null;
+        };
     }
-    
-    private void favoriToggle() {
-        if (secilenEmlak == null) { JOptionPane.showMessageDialog(this, "Lütfen bir ilan seçiniz.", "Uyarı", JOptionPane.WARNING_MESSAGE); return; }
-        if (secilenEmlak.isFavosilerde()) { yonetici.favoriKaldir(secilenEmlak.getId()); } else { yonetici.favoriEkle(secilenEmlak.getId()); }
-        listeyiYenile();
-        favoriPanel.listeyiYenile();
-        verileriBilgisiniGuncelle();
+
+    private void secimiGuncelle() {
+        Emlak secili = seciliIlan();
+        detay.setEnabled(secili != null);
+        guncelle.setEnabled(secili != null);
+        sil.setEnabled(secili != null);
+        favori.setEnabled(secili != null);
+        favori.setText(secili != null && secili.isFavosilerde() ? "Favoriden Çıkar" : "Favoriye Ekle");
+        geriAl.setEnabled(yonetici.gerialYapilabilir());
+        yinele.setEnabled(yonetici.yineleYapilabilir());
     }
-    
-    private void gerialYap() {
-        if (!yonetici.gerialYapilabilir()) { JOptionPane.showMessageDialog(this, "Geri alınacak işlem yok.", "Bilgi", JOptionPane.INFORMATION_MESSAGE); return; }
-        yonetici.gerialYap();
-        listeyiYenile();
-        favoriPanel.listeyiYenile();
-        aramaPanel.listeyiYenile();
-        verileriBilgisiniGuncelle();
-    }
-    
-    private void yineleYap() {
-        if (!yonetici.yineleYapilabilir()) { JOptionPane.showMessageDialog(this, "Yinelenecek işlem yok.", "Bilgi", JOptionPane.INFORMATION_MESSAGE); return; }
-        yonetici.yineleYap();
-        listeyiYenile();
-        favoriPanel.listeyiYenile();
-        aramaPanel.listeyiYenile();
-        verileriBilgisiniGuncelle();
-    }
-    
-    public void listeyiYenile() {
-        tabloModel.setRowCount(0);
-        for (Emlak emlak : yonetici.tumEmlaklar()) {
-            tabloModel.addRow(new Object[]{ emlak.getId(), emlak.getAd(), emlak.getKonum(), String.format("%.2f", emlak.getFiyat()), String.format("%.2f", emlak.getAlan()), emlak.getTip(), String.format("%.2f", emlak.getFiyatAlanOrani()) });
-        }
-    }
-    
-    private void verileriBilgisiniGuncelle() {
-        toplamBilgiLabel.setText("Toplam İlan: " + yonetici.emlakSayisi());
-        guncelleSeciliLabel();
-    }
-    
-    private void guncelleSeciliLabel() {
-        if (secilenEmlak != null) { secilenLabel.setText(String.format("Seçili: %s (%s) - Fiyat: %.0f₺", secilenEmlak.getAd(), secilenEmlak.getKonum(), secilenEmlak.getFiyat())); } else { secilenLabel.setText("Seçili İlan: Yok"); }
-    }
-    
-    public void secilenEmlakiGuncelle(Emlak emlak) {
-        secilenEmlak = emlak;
-        guncelleSeciliLabel();
-        for (int i = 0; i < tabloModel.getRowCount(); i++) {
-            if ((int) tabloModel.getValueAt(i, 0) == emlak.getId()) {
-                emlakTablosu.setRowSelectionInterval(i, i);
-                break;
+
+    private void ekranYenile() {
+        int eskiSatir = tablo.getSelectedRow();
+        Integer seciliId = eskiSatir < 0 ? null
+                : (Integer) tabloModeli.getValueAt(tablo.convertRowIndexToModel(eskiSatir), 0);
+        tabloModeli.setRowCount(0);
+        int seciliModelSatiri = -1;
+        for (Emlak ilan : yonetici.tumEmlaklar()) {
+            if (seciliId != null && ilan.getId() == seciliId) {
+                seciliModelSatiri = tabloModeli.getRowCount();
             }
+            tabloModeli.addRow(new Object[]{ilan.getId(), ilan.getAd(), ilan.getKonum(), ilan.getFiyat(),
+                    ilan.getAlan(), ilan.getTip(), ilan.getFiyatAlanOrani(), ilan.isFavosilerde() ? "Evet" : ""});
         }
+        if (seciliModelSatiri >= 0) {
+            int satir = tablo.convertRowIndexToView(seciliModelSatiri);
+            tablo.setRowSelectionInterval(satir, satir);
+        }
+        aramaPaneli.listeyiYenile();
+        favoriPaneli.listeyiYenile();
+
+        Istatistikler bilgi = yonetici.getIstatistikler();
+        var sonIslemler = yonetici.sonIslemler();
+        durum.setText(bilgi.toplam() + " ilan · " + bilgi.favoriler() + " favori");
+        if (bilgi.toplam() == 0) {
+            ozet.setText("İstatistikleri görmek için bir ilan ekleyin.");
+        } else {
+            ozet.setText("<html>" + bilgi.toplam() + " ilan · " + bilgi.favoriler() + " favori<br>"
+                    + "Ortalama fiyat " + formatla(bilgi.ortalamaFiyat()) + " ₺ · Ortalama alan "
+                    + formatla(bilgi.ortalamaAlan()) + " m²<br>"
+                    + "Fiyat aralığı " + formatla(bilgi.enDusukFiyat()) + " – "
+                    + formatla(bilgi.enYuksekFiyat()) + " ₺</html>");
+        }
+        etkinlikModeli.clear();
+        etkinlikModeli.addAll(sonIslemler);
+        secimiGuncelle();
+    }
+
+    private String formatla(double deger) {
+        return sayi.format(deger);
     }
 }

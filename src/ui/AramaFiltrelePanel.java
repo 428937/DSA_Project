@@ -2,297 +2,166 @@ package ui;
 
 import models.Emlak;
 import yonetici.EmlakYoneticisi;
-import javax.swing.*;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
-import java.awt.*;
-import java.awt.event.ActionEvent;
-import java.util.List;
+import yonetici.EmlakYoneticisi.Siralama;
 
-// Arama ve Filtreleme Paneli
-public class AramaFiltrelePanel extends JPanel {
-    private JTextField adAraField;
-    private JTextField konumAraField;
-    private JSpinner minFiyatSpinner;
-    private JSpinner maxFiyatSpinner;
-    private JSpinner minAlanSpinner;
-    private JSpinner maxAlanSpinner;
-    private JComboBox<String> tipFilterCombo;
-    private JButton araButonu;
-    private JButton temizleButonu;
-    private JButton fiyatArtiButonu;
-    private JButton fiyatAzalanButonu;
-    private JButton alanArtiButonu;
-    private JButton oranButonu;
-    private JList<Emlak> sonucListesi;
-    private DefaultListModel<Emlak> sonucModel;
-    
-    private EmlakYoneticisi yonetici;
-    private AnaEkran anaEkran;
-    
-    // Kurucu metot
-    public AramaFiltrelePanel(EmlakYoneticisi yonetici, AnaEkran anaEkran) {
-        this.yonetici = yonetici;
-        this.anaEkran = anaEkran;
-        this.sonucModel = new DefaultListModel<>();
-        
-        setLayout(new BorderLayout(10, 10));
-        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        setBackground(new Color(240, 245, 250));
-        
-        arayuzuOlustur();
-    }
-    
-    // Arayüzü oluştur
-    private void arayuzuOlustur() {
-        // Üst panel - Arama alanları
-        JPanel aramaPaneli = new JPanel(new GridLayout(3, 4, 8, 8));
-        aramaPaneli.setBorder(BorderFactory.createTitledBorder("Arama ve Filtreleme"));
-        aramaPaneli.setBackground(new Color(245, 248, 250));
-        
-        // Ad araması
-        aramaPaneli.add(new JLabel("Ada Göre Ara:"));
-        adAraField = new JTextField();
-        adAraField.setFont(new Font("Arial", Font.PLAIN, 11));
-        aramaPaneli.add(adAraField);
-        
-        // Konum araması
-        aramaPaneli.add(new JLabel("Konuma Göre Ara:"));
-        konumAraField = new JTextField();
-        konumAraField.setFont(new Font("Arial", Font.PLAIN, 11));
-        aramaPaneli.add(konumAraField);
-        
-        // Tip filtresi
-        aramaPaneli.add(new JLabel("Tip Filtresi:"));
-        tipFilterCombo = new JComboBox<>();
-        tipFilterCombo.addItem("Tümü");
-        for (String tip : yonetici.tumTipCesitleri()) {
-            tipFilterCombo.addItem(tip);
+import javax.swing.*;
+import java.awt.*;
+import java.util.List;
+import java.util.Objects;
+
+@SuppressWarnings("serial")
+final class AramaFiltrelePanel extends JPanel {
+    private record Filtre(String ad, String konum, String tip, double minFiyat, double maxFiyat,
+                          double minAlan, double maxAlan) {}
+
+    private record TipSecenegi(String deger) {
+        @Override
+        public String toString() {
+            return deger == null ? "Tüm tipler" : deger;
         }
-        tipFilterCombo.setFont(new Font("Arial", Font.PLAIN, 11));
-        aramaPaneli.add(tipFilterCombo);
-        
-        // Min Fiyat
-        aramaPaneli.add(new JLabel("Min Fiyat (₺):"));
-        minFiyatSpinner = new JSpinner(new SpinnerNumberModel(0.0, 0.0, Double.MAX_VALUE, 50000.0));
-        aramaPaneli.add(minFiyatSpinner);
-        
-        // Max Fiyat
-        aramaPaneli.add(new JLabel("Max Fiyat (₺):"));
-        maxFiyatSpinner = new JSpinner(new SpinnerNumberModel(Double.MAX_VALUE, 0.0, Double.MAX_VALUE, 50000.0));
-        aramaPaneli.add(maxFiyatSpinner);
-        
-        // Min Alan
-        aramaPaneli.add(new JLabel("Min Alan (m²):"));
-        minAlanSpinner = new JSpinner(new SpinnerNumberModel(0.0, 0.0, Double.MAX_VALUE, 10.0));
-        aramaPaneli.add(minAlanSpinner);
-        
-        // Max Alan
-        aramaPaneli.add(new JLabel("Max Alan (m²):"));
-        maxAlanSpinner = new JSpinner(new SpinnerNumberModel(Double.MAX_VALUE, 0.0, Double.MAX_VALUE, 10.0));
-        aramaPaneli.add(maxAlanSpinner);
-        
-        // Buton paneli (sağ taraf)
-        JPanel butonPaneli = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        butonPaneli.setBackground(new Color(245, 248, 250));
-        
-        araButonu = new JButton("Ara");
-        araButonu.setFont(new Font("Arial", Font.BOLD, 11));
-        araButonu.setBackground(new Color(76, 175, 80));
-        araButonu.setForeground(Color.WHITE);
-        araButonu.setFocusPainted(false);
-        araButonu.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        araButonu.addActionListener(this::araIslem);
-        
-        temizleButonu = new JButton("Temizle");
-        temizleButonu.setFont(new Font("Arial", Font.BOLD, 11));
-        temizleButonu.setBackground(new Color(158, 158, 158));
-        temizleButonu.setForeground(Color.WHITE);
-        temizleButonu.setFocusPainted(false);
-        temizleButonu.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        temizleButonu.addActionListener(e -> temizle());
-        
-        butonPaneli.add(araButonu);
-        butonPaneli.add(temizleButonu);
-        
-        aramaPaneli.add(butonPaneli);
-        
-        add(aramaPaneli, BorderLayout.NORTH);
-        
-        // Orta panel - Sıralama butonları
-        JPanel siralamaPaneli = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
-        siralamaPaneli.setBorder(BorderFactory.createTitledBorder("Sıralama Seçenekleri"));
-        siralamaPaneli.setBackground(new Color(245, 248, 250));
-        
-        fiyatArtiButonu = new JButton("Fiyat (Artan)");
-        fiyatArtiButonu.setFont(new Font("Arial", Font.BOLD, 11));
-        fiyatArtiButonu.setBackground(new Color(33, 150, 243));
-        fiyatArtiButonu.setForeground(Color.WHITE);
-        fiyatArtiButonu.setFocusPainted(false);
-        fiyatArtiButonu.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        fiyatArtiButonu.addActionListener(e -> siralaFiyatArtanHali());
-        
-        fiyatAzalanButonu = new JButton("Fiyat (Azalan)");
-        fiyatAzalanButonu.setFont(new Font("Arial", Font.BOLD, 11));
-        fiyatAzalanButonu.setBackground(new Color(33, 150, 243));
-        fiyatAzalanButonu.setForeground(Color.WHITE);
-        fiyatAzalanButonu.setFocusPainted(false);
-        fiyatAzalanButonu.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        fiyatAzalanButonu.addActionListener(e -> siralaFiyatAzalanHali());
-        
-        alanArtiButonu = new JButton("Alan (Artan)");
-        alanArtiButonu.setFont(new Font("Arial", Font.BOLD, 11));
-        alanArtiButonu.setBackground(new Color(33, 150, 243));
-        alanArtiButonu.setForeground(Color.WHITE);
-        alanArtiButonu.setFocusPainted(false);
-        alanArtiButonu.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        alanArtiButonu.addActionListener(e -> sirlalaAlanArtanHali());
-        
-        oranButonu = new JButton("Fiyat/Alan Oranı");
-        oranButonu.setFont(new Font("Arial", Font.BOLD, 11));
-        oranButonu.setBackground(new Color(156, 39, 176));
-        oranButonu.setForeground(Color.WHITE);
-        oranButonu.setFocusPainted(false);
-        oranButonu.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        oranButonu.addActionListener(e -> siralaOrana());
-        
-        add(siralamaPaneli, BorderLayout.CENTER);
-        
-        // Alt panel - Sonuç listesi
-        JPanel sonucPaneli = new JPanel(new BorderLayout());
-        sonucPaneli.setBorder(BorderFactory.createTitledBorder("Arama Sonuçları"));
-        sonucPaneli.setBackground(new Color(245, 248, 250));
-        
-        sonucListesi = new JList<>(sonucModel);
-        sonucListesi.setFont(new Font("Arial", Font.PLAIN, 12));
+    }
+
+    private static final Filtre TUMU = new Filtre("", "", null, 0, Double.MAX_VALUE, 0, Double.MAX_VALUE);
+
+    private final EmlakYoneticisi yonetici;
+    private final JTextField ad = new JTextField();
+    private final JTextField konum = new JTextField();
+    private final JTextField minFiyat = new JTextField();
+    private final JTextField maxFiyat = new JTextField();
+    private final JTextField minAlan = new JTextField();
+    private final JTextField maxAlan = new JTextField();
+    private final JComboBox<TipSecenegi> tip = new JComboBox<>();
+    private final JComboBox<Siralama> siralama = new JComboBox<>(Siralama.values());
+    private final DefaultListModel<Emlak> model = new DefaultListModel<>();
+    private final JList<Emlak> sonucListesi = new JList<>(model);
+    private final JLabel sonucSayisi = new JLabel();
+    private Filtre filtre = TUMU;
+
+    AramaFiltrelePanel(EmlakYoneticisi yonetici, Runnable secimDegisti) {
+        super(new BorderLayout(8, 8));
+        this.yonetici = yonetici;
+        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        JPanel ust = new JPanel(new BorderLayout(0, 8));
+        JPanel form = new JPanel(new GridLayout(4, 4, 8, 8));
+        alanEkle(form, "İlan adı", ad);
+        alanEkle(form, "Konum", konum);
+        alanEkle(form, "En düşük fiyat (₺)", minFiyat);
+        alanEkle(form, "En yüksek fiyat (₺)", maxFiyat);
+        alanEkle(form, "En küçük alan (m²)", minAlan);
+        alanEkle(form, "En büyük alan (m²)", maxAlan);
+        alanEkle(form, "Emlak tipi", tip);
+        alanEkle(form, "Sıralama", siralama);
+        ust.add(form, BorderLayout.CENTER);
+
+        JButton ara = new JButton("Ara");
+        ara.addActionListener(e -> filtrele());
+        for (JTextField alan : List.of(ad, konum, minFiyat, maxFiyat, minAlan, maxAlan)) {
+            alan.addActionListener(e -> filtrele());
+        }
+        JButton sifirla = new JButton("Filtreleri Temizle");
+        sifirla.addActionListener(e -> {
+            ad.setText("");
+            konum.setText("");
+            minFiyat.setText("");
+            maxFiyat.setText("");
+            minAlan.setText("");
+            maxAlan.setText("");
+            tip.setSelectedIndex(0);
+            filtre = TUMU;
+            siralama.setSelectedItem(Siralama.VARSAYILAN);
+            sonuclariGuncelle();
+        });
+        siralama.addActionListener(e -> sonuclariGuncelle());
+        JPanel butonlar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        butonlar.add(ara);
+        butonlar.add(sifirla);
+        butonlar.add(new JLabel("Boş fiyat ve alan alanları sınırsızdır."));
+        ust.add(butonlar, BorderLayout.SOUTH);
+        add(ust, BorderLayout.NORTH);
+
         sonucListesi.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         sonucListesi.addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && sonucListesi.getSelectedValue() != null) {
-                anaEkran.secilenEmlakiGuncelle(sonucListesi.getSelectedValue());
+            if (!e.getValueIsAdjusting()) {
+                secimDegisti.run();
             }
         });
-        
-        JScrollPane scrollPane = new JScrollPane(sonucListesi);
-        scrollPane.setPreferredSize(new Dimension(0, 150));
-        sonucPaneli.add(scrollPane, BorderLayout.CENTER);
-        
-        add(sonucPaneli, BorderLayout.SOUTH);
+        add(new JScrollPane(sonucListesi), BorderLayout.CENTER);
+        add(sonucSayisi, BorderLayout.SOUTH);
+        listeyiYenile();
     }
-    
-    // Arama işlemi
-    private void araIslem(ActionEvent e) {
-        sonucModel.clear();
-        
-        String ad = adAraField.getText().trim();
-        String konum = konumAraField.getText().trim();
-        double minFiyat = (double) minFiyatSpinner.getValue();
-        double maxFiyat = (double) maxFiyatSpinner.getValue();
-        double minAlan = (double) minAlanSpinner.getValue();
-        double maxAlan = (double) maxAlanSpinner.getValue();
-        String tip = (String) tipFilterCombo.getSelectedItem();
-        
-        List<Emlak> sonuclar = new java.util.ArrayList<>();
-        
-        // Tüm emlaklar üzerinde filtrele
-        for (Emlak emlak : yonetici.tumEmlaklar()) {
-            boolean uyuyor = true;
-            
-            // Ad kontrolü
-            if (!ad.isEmpty() && !emlak.getAd().toLowerCase().contains(ad.toLowerCase())) {
-                uyuyor = false;
+
+    private static void alanEkle(JPanel panel, String metin, JComponent alan) {
+        JLabel etiket = new JLabel(metin);
+        etiket.setLabelFor(alan);
+        panel.add(etiket);
+        panel.add(alan);
+    }
+
+    private void filtrele() {
+        try {
+            double enDusukFiyat = sinirOku(minFiyat, 0);
+            double enYuksekFiyat = sinirOku(maxFiyat, Double.MAX_VALUE);
+            double enKucukAlan = sinirOku(minAlan, 0);
+            double enBuyukAlan = sinirOku(maxAlan, Double.MAX_VALUE);
+            if (enDusukFiyat > enYuksekFiyat || enKucukAlan > enBuyukAlan) {
+                throw new NumberFormatException();
             }
-            
-            // Konum kontrolü
-            if (!konum.isEmpty() && !emlak.getKonum().toLowerCase().contains(konum.toLowerCase())) {
-                uyuyor = false;
+            filtre = new Filtre(ad.getText(), konum.getText(), seciliTip(), enDusukFiyat, enYuksekFiyat,
+                    enKucukAlan, enBuyukAlan);
+            sonuclariGuncelle();
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this, "Sınırlar sıfır veya pozitif olmalı ve en küçük değer en büyük değeri aşmamalı.",
+                    "Geçersiz aralık", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private static double sinirOku(JTextField alan, double varsayilan) {
+        if (alan.getText().isBlank()) {
+            return varsayilan;
+        }
+        double deger = IlanDialog.sayiOku(alan.getText());
+        if (deger < 0) {
+            throw new NumberFormatException();
+        }
+        return deger;
+    }
+
+    private String seciliTip() {
+        TipSecenegi secim = (TipSecenegi) tip.getSelectedItem();
+        return secim == null ? null : secim.deger();
+    }
+
+    private void sonuclariGuncelle() {
+        Emlak onceki = seciliIlan();
+        List<Emlak> sonuclar = yonetici.ara(filtre.ad(), filtre.konum(), filtre.tip(), filtre.minFiyat(),
+                filtre.maxFiyat(), filtre.minAlan(), filtre.maxAlan(), (Siralama) siralama.getSelectedItem());
+        model.clear();
+        model.addAll(sonuclar);
+        if (onceki != null) {
+            sonucListesi.setSelectedValue(onceki, false);
+        }
+        sonucSayisi.setText(sonuclar.isEmpty() ? "Eşleşen ilan bulunamadı." : sonuclar.size() + " ilan bulundu.");
+    }
+
+    void listeyiYenile() {
+        String oncekiTip = seciliTip();
+        tip.removeAllItems();
+        tip.addItem(new TipSecenegi(null));
+        var tipler = yonetici.tumTipCesitleri();
+        if (filtre.tip() != null) {
+            tipler.add(filtre.tip());
+        }
+        tipler.forEach(deger -> tip.addItem(new TipSecenegi(deger)));
+        for (int i = 1; i < tip.getItemCount(); i++) {
+            if (Objects.equals(oncekiTip, tip.getItemAt(i).deger())) {
+                tip.setSelectedIndex(i);
+                break;
             }
-            
-            // Fiyat aralığı kontrolü
-            if (emlak.getFiyat() < minFiyat || emlak.getFiyat() > maxFiyat) {
-                uyuyor = false;
-            }
-            
-            // Alan aralığı kontrolü
-            if (emlak.getAlan() < minAlan || emlak.getAlan() > maxAlan) {
-                uyuyor = false;
-            }
-            
-            // Tip kontrolü
-            if (!tip.equals("Tümü") && !emlak.getTip().equals(tip)) {
-                uyuyor = false;
-            }
-            
-            if (uyuyor) {
-                sonuclar.add(emlak);
-            }
         }
-        
-        // Sonuçları listeye ekle
-        for (Emlak emlak : sonuclar) {
-            sonucModel.addElement(emlak);
-        }
-        
-        if (sonuclar.isEmpty()) {
-            JOptionPane.showMessageDialog(this, 
-                "Arama kriterlerine uyan emlak bulunamadı.", 
-                "Bilgi", 
-                JOptionPane.INFORMATION_MESSAGE);
-        }
+        sonuclariGuncelle();
     }
-    
-    // Fiyata göre artan sıralama
-    private void siralaFiyatArtanHali() {
-        sonucModel.clear();
-        List<Emlak> siralı = yonetici.fiyataSiraArtanHali();
-        for (Emlak emlak : siralı) {
-            sonucModel.addElement(emlak);
-        }
-    }
-    
-    // Fiyata göre azalan sıralama
-    private void siralaFiyatAzalanHali() {
-        sonucModel.clear();
-        List<Emlak> siralı = yonetici.fiyataSiraAzalanHali();
-        for (Emlak emlak : siralı) {
-            sonucModel.addElement(emlak);
-        }
-    }
-    
-    // Alan'a göre artan sıralama
-    private void sirlalaAlanArtanHali() {
-        sonucModel.clear();
-        List<Emlak> siralı = yonetici.alanaGoreSiraArtanHali();
-        for (Emlak emlak : siralı) {
-            sonucModel.addElement(emlak);
-        }
-    }
-    
-    // Orana göre sıralama
-    private void siralaOrana() {
-        sonucModel.clear();
-        List<Emlak> siralı = yonetici.fiyatAlanOraninaGoreSirala();
-        for (Emlak emlak : siralı) {
-            sonucModel.addElement(emlak);
-        }
-    }
-    
-    // Temizle
-    private void temizle() {
-        adAraField.setText("");
-        konumAraField.setText("");
-        minFiyatSpinner.setValue(0.0);
-        maxFiyatSpinner.setValue(Double.MAX_VALUE);
-        minAlanSpinner.setValue(0.0);
-        maxAlanSpinner.setValue(Double.MAX_VALUE);
-        tipFilterCombo.setSelectedIndex(0);
-        sonucModel.clear();
-    }
-    
-    // Listeyi yenile
-    public void listeyi Yenile() {
-        sonucModel.clear();
-        for (Emlak emlak : yonetici.tumEmlaklar()) {
-            sonucModel.addElement(emlak);
-        }
+
+    Emlak seciliIlan() {
+        return sonucListesi.getSelectedValue();
     }
 }
