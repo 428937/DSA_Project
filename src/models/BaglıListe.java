@@ -2,13 +2,17 @@ package models;
 
 import java.io.Serializable;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
+import java.util.Objects;
 
 // Bağlı Liste (Linked List) - Emlak nesnelerini depolamak için
 public class BaglıListe<T> implements Serializable, Iterable<T> {
     private static final long serialVersionUID = 1L;
     
     // İç sınıf: Düğüm (Node)
-    private class Dugum {
+    private class Dugum implements Serializable {
+        private static final long serialVersionUID = 1L;
+        @SuppressWarnings("serial")
         T veri;
         Dugum sonraki;
         
@@ -19,6 +23,7 @@ public class BaglıListe<T> implements Serializable, Iterable<T> {
     }
     
     private Dugum bas;
+    private Dugum son;
     private int boyut;
     
     // Kurucu metot
@@ -32,25 +37,24 @@ public class BaglıListe<T> implements Serializable, Iterable<T> {
         Dugum yeniDugum = new Dugum(veri);
         yeniDugum.sonraki = bas;
         bas = yeniDugum;
-        boyut++;
-    }
-   
-    // Listenin sonuna eleman ekleme - O(n)
-    public void sonaEkle(T veri) {
-        Dugum yeniDugum = new Dugum(veri);
-        
-        if (bas == null) {// Liste boşsa
-            bas = yeniDugum;
-        } else {
-            Dugum mevcut = bas;
-            while (mevcut.sonraki != null) {
-                mevcut = mevcut.sonraki;
-            }
-            mevcut.sonraki = yeniDugum;
+        if (son == null) {
+            son = yeniDugum;
         }
         boyut++;
     }
-    
+   
+    // Listenin sonuna eleman ekleme - O(1)
+    public void sonaEkle(T veri) {
+        Dugum yeniDugum = new Dugum(veri);
+        if (son == null) {
+            bas = yeniDugum;
+        } else {
+            son.sonraki = yeniDugum;
+        }
+        son = yeniDugum;
+        boyut++;
+    }
+
     // İndekse göre eleman ekleme - O(n)
     public void indekseEkle(int indeks, T veri) {
         if (indeks < 0 || indeks > boyut) {
@@ -62,6 +66,11 @@ public class BaglıListe<T> implements Serializable, Iterable<T> {
             return;
         }
         
+        if (indeks == boyut) {
+            sonaEkle(veri);
+            return;
+        }
+
         Dugum yeniDugum = new Dugum(veri);
         Dugum onceki = bas;
         
@@ -96,6 +105,9 @@ public class BaglıListe<T> implements Serializable, Iterable<T> {
         
         T veri = bas.veri;
         bas = bas.sonraki;
+        if (bas == null) {
+            son = null;
+        }
         boyut--;
         return veri;
     }
@@ -106,38 +118,39 @@ public class BaglıListe<T> implements Serializable, Iterable<T> {
             throw new IndexOutOfBoundsException("Geçersiz indeks: " + indeks);
         }
         
-        T veri;
         if (indeks == 0) {
-            veri = bas.veri;
-            bas = bas.sonraki;
-        } else {
-            Dugum onceki = bas;
-            for (int i = 0; i < indeks - 1; i++) {
-                onceki = onceki.sonraki;
-            }
-            veri = onceki.sonraki.veri;
-            onceki.sonraki = onceki.sonraki.sonraki;
+            return ilkiKaldir();
         }
-        
-        boyut--;
-        return veri;
+        Dugum onceki = bas;
+        for (int i = 0; i < indeks - 1; i++) {
+            onceki = onceki.sonraki;
+        }
+        return dugumuKaldir(onceki);
     }
-    
+
+    private T dugumuKaldir(Dugum onceki) {
+        Dugum cikarilan = onceki.sonraki;
+        onceki.sonraki = cikarilan.sonraki;
+        if (cikarilan == son) {
+            son = onceki;
+        }
+        boyut--;
+        return cikarilan.veri;
+    }
+
     // Belirtilen veriyi silme - O(n)
     public boolean sil(T veri) {
         if (bas == null) return false;
         
-        if (bas.veri.equals(veri)) {
-            bas = bas.sonraki;
-            boyut--;
+        if (Objects.equals(bas.veri, veri)) {
+            ilkiKaldir();
             return true;
         }
         
         Dugum mevcut = bas;
         while (mevcut.sonraki != null) {
-            if (mevcut.sonraki.veri.equals(veri)) {
-                mevcut.sonraki = mevcut.sonraki.sonraki;
-                boyut--;
+            if (Objects.equals(mevcut.sonraki.veri, veri)) {
+                dugumuKaldir(mevcut);
                 return true;
             }
             mevcut = mevcut.sonraki;
@@ -150,7 +163,7 @@ public class BaglıListe<T> implements Serializable, Iterable<T> {
     public boolean içeriyor(T veri) {
         Dugum mevcut = bas;
         while (mevcut != null) {
-            if (mevcut.veri.equals(veri)) {
+            if (Objects.equals(mevcut.veri, veri)) {
                 return true;
             }
             mevcut = mevcut.sonraki;
@@ -171,6 +184,7 @@ public class BaglıListe<T> implements Serializable, Iterable<T> {
     // Listeyi temizle
     public void temizle() {
         bas = null;
+        son = null;
         boyut = 0;
     }
     
@@ -187,6 +201,9 @@ public class BaglıListe<T> implements Serializable, Iterable<T> {
             
             @Override
             public T next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
                 T veri = mevcut.veri;
                 mevcut = mevcut.sonraki;
                 return veri;

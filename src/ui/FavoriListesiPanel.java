@@ -2,160 +2,68 @@ package ui;
 
 import models.Emlak;
 import yonetici.EmlakYoneticisi;
+
 import javax.swing.*;
 import java.awt.*;
-import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
-// Favori Listesi Paneli
-public class FavoriListesiPanel extends JPanel {
-    private DefaultListModel<Emlak> favoriModel;
-    private JList<Emlak> favoriListesi;
-    private JLabel favoriSayisiLabel;
-    private JButton kaldirlButonu;
-    private JButton temizleButonu;
-    
-    private EmlakYoneticisi yonetici;
-    private AnaEkran anaEkran;
-    
-    // Kurucu metot
-    public FavoriListesiPanel(EmlakYoneticisi yonetici, AnaEkran anaEkran) {
+@SuppressWarnings("serial")
+final class FavoriListesiPanel extends JPanel {
+    private final EmlakYoneticisi yonetici;
+    private final DefaultListModel<Emlak> model = new DefaultListModel<>();
+    private final JList<Emlak> favoriListesi = new JList<>(model);
+    private final JLabel sayi = new JLabel();
+    private final JButton kaldir = new JButton("Seçileni Favorilerden Çıkar");
+    private final JButton temizle = new JButton("Tümünü Temizle");
+
+    FavoriListesiPanel(EmlakYoneticisi yonetici, Runnable secimDegisti, Consumer<BooleanSupplier> islemYap) {
+        super(new BorderLayout(8, 8));
         this.yonetici = yonetici;
-        this.anaEkran = anaEkran;
-        this.favoriModel = new DefaultListModel<>();
-        
-        setLayout(new BorderLayout(10, 10));
-        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        setBackground(new Color(255, 250, 240));
-        
-        arayuzuOlustur();
-        listeyiYenile();
-    }
-    
-    // Arayüzü oluştur
-    private void arayuzuOlustur() {
-        // Üst panel - Başlık ve bilgi
-        JPanel ustPanel = new JPanel(new BorderLayout(10, 10));
-        ustPanel.setBackground(new Color(255, 250, 240));
-        
-        JLabel baslikLabel = new JLabel("Favori İlanlarım");
-        baslikLabel.setFont(new Font("Arial", Font.BOLD, 16));
-        baslikLabel.setForeground(new Color(255, 152, 0));
-        ustPanel.add(baslikLabel, BorderLayout.WEST);
-        
-        JPanel bilgiPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        bilgiPanel.setBackground(new Color(255, 250, 240));
-        
-        favoriSayisiLabel = new JLabel("Favori Sayısı: 0");
-        favoriSayisiLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-        bilgiPanel.add(favoriSayisiLabel);
-        
-        ustPanel.add(bilgiPanel, BorderLayout.EAST);
-        
-        add(ustPanel, BorderLayout.NORTH);
-        
-        // Orta panel - Liste
-        JPanel ortaPanel = new JPanel(new BorderLayout());
-        ortaPanel.setBorder(BorderFactory.createTitledBorder("Favori İlanlar Listesi"));
-        ortaPanel.setBackground(new Color(255, 250, 240));
-        
-        favoriListesi = new JList<>(favoriModel);
-        favoriListesi.setFont(new Font("Arial", Font.PLAIN, 12));
+        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         favoriListesi.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        favoriListesi.setBackground(new Color(255, 255, 255));
         favoriListesi.addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && favoriListesi.getSelectedValue() != null) {
-                anaEkran.secilenEmlakiGuncelle(favoriListesi.getSelectedValue());
+            if (!e.getValueIsAdjusting()) {
+                kaldir.setEnabled(seciliIlan() != null);
+                secimDegisti.run();
             }
         });
-        
-        JScrollPane scrollPane = new JScrollPane(favoriListesi);
-        scrollPane.setPreferredSize(new Dimension(0, 300));
-        ortaPanel.add(scrollPane, BorderLayout.CENTER);
-        
-        add(ortaPanel, BorderLayout.CENTER);
-        
-        // Alt panel - Butonlar
-        JPanel altPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
-        altPanel.setBackground(new Color(255, 250, 240));
-        
-        kaldirlButonu = new JButton("Favorilerden Çıkar");
-        kaldirlButonu.setFont(new Font("Arial", Font.BOLD, 11));
-        kaldirlButonu.setBackground(new Color(244, 67, 54));
-        kaldirlButonu.setForeground(Color.WHITE);
-        kaldirlButonu.setFocusPainted(false);
-        kaldirlButonu.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        kaldirlButonu.addActionListener(e -> kaldirIslem());
-        
-        temizleButonu = new JButton("Tümünü Temizle");
-        temizleButonu.setFont(new Font("Arial", Font.BOLD, 11));
-        temizleButonu.setBackground(new Color(158, 158, 158));
-        temizleButonu.setForeground(Color.WHITE);
-        temizleButonu.setFocusPainted(false);
-        temizleButonu.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        temizleButonu.addActionListener(e -> temizleIslem());
-        
-        altPanel.add(kaldirlButonu);
-        altPanel.add(temizleButonu);
-        
-        add(altPanel, BorderLayout.SOUTH);
-    }
-    
-    // Favoriden çıkar işlemi
-    private void kaldirIslem() {
-        Emlak secili = favoriListesi.getSelectedValue();
-        if (secili != null) {
-            yonetici.favoriKaldir(secili.getId());
-            listeyiYenile();
-            anaEkran.listeyiYenile();
-            JOptionPane.showMessageDialog(this, 
-                "İlan favorilerden çıkarıldı.", 
-                "Başarılı", 
-                JOptionPane.INFORMATION_MESSAGE);
-        } else {
-            JOptionPane.showMessageDialog(this, 
-                "Lütfen bir ilan seçiniz.", 
-                "Uyarı", 
-                JOptionPane.WARNING_MESSAGE);
-        }
-    }
-    
-    // Tümünü temizle işlemi
-    private void temizleIslem() {
-        if (favoriModel.getSize() == 0) {
-            JOptionPane.showMessageDialog(this, 
-                "Zaten favori yoktur.", 
-                "Bilgi", 
-                JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
-        
-        int sonuc = JOptionPane.showConfirmDialog(this, 
-            "Tüm favorileri temizlemek istediğinizden emin misiniz?", 
-            "Onay", 
-            JOptionPane.YES_NO_OPTION);
-        
-        if (sonuc == JOptionPane.YES_OPTION) {
-            for (int i = 0; i < favoriModel.getSize(); i++) {
-                yonetici.favoriKaldir(favoriModel.get(i).getId());
+        add(sayi, BorderLayout.NORTH);
+        add(new JScrollPane(favoriListesi), BorderLayout.CENTER);
+
+        kaldir.addActionListener(e -> {
+            Emlak secili = seciliIlan();
+            if (secili != null) {
+                islemYap.accept(() -> yonetici.favoriDurumunuDegistir(secili.getId()));
             }
-            listeyiYenile();
-            anaEkran.listeyiYenile();
-            JOptionPane.showMessageDialog(this, 
-                "Tüm favoriler temizlendi.", 
-                "Başarılı", 
-                JOptionPane.INFORMATION_MESSAGE);
-        }
+        });
+        temizle.addActionListener(e -> {
+            int secim = JOptionPane.showConfirmDialog(this, "Tüm ilanlar favorilerden çıkarılsın mı?",
+                    "Favorileri Temizle", JOptionPane.YES_NO_OPTION);
+            if (secim == JOptionPane.YES_OPTION) {
+                islemYap.accept(yonetici::favorileriTemizle);
+            }
+        });
+        JPanel islemler = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        islemler.add(kaldir);
+        islemler.add(temizle);
+        add(islemler, BorderLayout.SOUTH);
+        listeyiYenile();
     }
-    
-    // Listeyi yenile
-    public void listeyiYenile() {
-        favoriModel.clear();
-        List<Emlak> favoriler = yonetici.favorileriGetir();
-        
-        for (Emlak emlak : favoriler) {
-            favoriModel.addElement(emlak);
+
+    void listeyiYenile() {
+        Emlak onceki = seciliIlan();
+        model.clear();
+        model.addAll(yonetici.favorileriGetir());
+        if (onceki != null) {
+            favoriListesi.setSelectedValue(onceki, false);
         }
-        
-        favoriSayisiLabel.setText("Favori Sayısı: " + favoriler.size());
+        sayi.setText(model.isEmpty() ? "Henüz favori ilan yok." : model.size() + " favori ilan");
+        kaldir.setEnabled(seciliIlan() != null);
+        temizle.setEnabled(!model.isEmpty());
+    }
+
+    Emlak seciliIlan() {
+        return favoriListesi.getSelectedValue();
     }
 }

@@ -1,0 +1,6 @@
+1|Kadıköy'de balkonlu daire|İstanbul, Kadıköy|4750000|96.5|Daire|Metroya yürüme mesafesinde, gün ışığı alan 2+1 daire.|true|1750000000000
+2|Urla'da bahçeli villa|İzmir, Urla|13900000|240|Villa|Müstakil bahçeli, üç odalı ve otoparklı.|false|1750000000000
+3|Çankaya'da ofis|Ankara, Çankaya|3200000|82|İşyeri|Toplu ulaşıma yakın, iki çalışma odalı ofis.|false|1750000000000
+4|Mudanya'da deniz manzaralı ev|Bursa, Mudanya|4750000|112|Ev|Geniş teraslı, üç odalı ev.|true|1750000000000
+5|Seferihisar'da arsa|İzmir, Seferihisar|2650000|450|Arsa|Yola cepheli, düz parsel.|false|1750000000000
+6|Eskişehir'de merkezi stüdyo|Eskişehir, Tepebaşı|1850000|44.5|Daire|Tramvaya yakın, açık mutfaklı stüdyo.|false|1750000000000

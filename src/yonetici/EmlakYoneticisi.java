@@ -1,518 +1,335 @@
 package yonetici;
 
-import models.*;
-import java.util.ArrayList;
-import java.util.List;
+import models.AramaVeSiralamaAlg;
+import models.BaglıListe;
+import models.Emlak;
+import models.IkiliAramaAgaci;
+import models.Kuyruk;
 
-// Emlak Yönetimi - Tüm işlemleri koordine eden merkez sınıf
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import yonetici.GeriyeAlYineleSistemi.Degisiklik;
+import yonetici.GeriyeAlYineleSistemi.Islem;
+
 public class EmlakYoneticisi {
-    private BaglıListe<Emlak> tumEmlaklar;
-    private Kuyruk<String> sonIslemler; // Son 10 işlemi takip et
-    private GeriyeAlYineleSistemi geriyeAlYinele;
-    private IkiliAramaAgaci<Emlak> agac; // Hızlı arama için
-    private int sonId;
+    public enum Siralama {
+        VARSAYILAN("İlan sırası"), FIYAT_ARTAN("Fiyat (artan)"), FIYAT_AZALAN("Fiyat (azalan)"),
+        ALAN_ARTAN("Alan (artan)"), ORAN_ARTAN("Fiyat / alan");
+
+        private final String etiket;
+
+        Siralama(String etiket) {
+            this.etiket = etiket;
+        }
+
+        @Override
+        public String toString() {
+            return etiket;
+        }
+    }
+
+    public record Istatistikler(int toplam, int favoriler, double ortalamaFiyat, double ortalamaAlan,
+                               double enDusukFiyat, double enYuksekFiyat) {}
+
+    private static final Locale TURKCE = Locale.forLanguageTag("tr-TR");
     private static final int MAX_SON_ISLEM = 10;
-    
-    // Kurucu metot
+
+    private final Path dosya;
+    private final GeriyeAlYineleSistemi gecmis = new GeriyeAlYineleSistemi();
+    private final Kuyruk<String> sonIslemler = new Kuyruk<>();
+    private BaglıListe<Emlak> ilanlar;
+    private IkiliAramaAgaci<Emlak> fiyatAgaci;
+    private int sonId;
+    private byte[] dosyaIcerigi;
+
     public EmlakYoneticisi() {
-        this.tumEmlaklar = new BaglıListe<>();
-        this.sonIslemler = new Kuyruk<>();
-        this.geriyeAlYinele = new GeriyeAlYineleSistemi();
-        this.agac = new IkiliAramaAgaci<>();
-        this.sonId = 0;
-        
-        // Önceki verileri yükle
-        yukle();
+        this(Path.of("data", "ilanlar.txt"));
     }
-    
-    // Emlak ekle
+
+    public EmlakYoneticisi(Path dosya) {
+        this.dosya = dosya.toAbsolutePath().normalize();
+        try {
+            VeriYukleme.Veri veri = VeriYukleme.yukle(this.dosya);
+            ilanlar = veri.ilanlar();
+            sonId = veri.sonId();
+            dosyaIcerigi = veri.icerik();
+            fiyatAgaci = fiyatAgaciOlustur(ilanlar);
+        } catch (IOException e) {
+            throw new UncheckedIOException("İlan dosyası okunamadı: " + e.getMessage(), e);
+        }
+    }
+
     public boolean emlakEkle(String ad, String konum, double fiyat, double alan, String tip, String aciklama) {
-        if (ad == null || ad.trim().isEmpty() || konum == null || konum.trim().isEmpty()) {
+        if (!Emlak.gecerliBilgiler(ad, konum, fiyat, alan, tip)) {
             return false;
         }
-        
-        if (fiyat <= 0 || alan <= 0) {
-            return false;
+        if (sonId == Integer.MAX_VALUE) {
+            throw new IllegalStateException("İlan numarası sınırına ulaşıldı.");
         }
-        
-        sonId++;
-        Emlak emlak = new Emlak(sonId, ad, konum, fiyat, alan, tip, aciklama);
-        tumEmlaklar.sonaEkle(emlak);
-        agac.ekle(emlak);
-        
-        geriyeAlYinele.kayitEkle(GeriyeAlYineleSistemi.IslemTuru.EKLE, emlak);
-        islemEkle("Yeni emlak eklendi: " + ad);
-        
-        kaydet();
+        Emlak ilan = yeniIlan(sonId + 1, ad, konum, fiyat, alan, tip, aciklama);
+        yeniIslem(new Islem("İlan eklendi: " + ilan.getAd(), new Degisiklik(null, ilan, ilanlar.boyut())),
+                ilan.getId());
         return true;
     }
-    
-    // Emlak sil
+
+    public boolean emlakGuncelle(int id, String ad, String konum, double fiyat, double alan,
+                                 String tip, String aciklama) {
+        int indeks = ilanIndeksi(id);
+        if (indeks < 0 || !Emlak.gecerliBilgiler(ad, konum, fiyat, alan, tip)) {
+            return false;
+        }
+        Emlak onceki = ilanlar.al(indeks);
+        Emlak sonraki = yeniIlan(id, ad, konum, fiyat, alan, tip, aciklama);
+        sonraki.setFavorilerde(onceki.isFavosilerde());
+        sonraki.setEklemeTarihi(onceki.getEklemeTarihi());
+        yeniIslem(new Islem("İlan güncellendi: " + sonraki.getAd(), new Degisiklik(onceki, sonraki, indeks)),
+                sonId);
+        return true;
+    }
+
     public boolean emlakSil(int id) {
-        Emlak emlak = emlakBul(id);
-        if (emlak == null) {
+        int indeks = ilanIndeksi(id);
+        if (indeks < 0) {
             return false;
         }
-        
-        tumEmlaklar.sil(emlak);
-        agac.sil(emlak);
-        
-        geriyeAlYinele.kayitEkle(GeriyeAlYineleSistemi.IslemTuru.SIL, emlak);
-        islemEkle("Emlak silindi: " + emlak.getAd());
-        
-        kaydet();
+        Emlak ilan = ilanlar.al(indeks);
+        yeniIslem(new Islem("İlan silindi: " + ilan.getAd(), new Degisiklik(ilan, null, indeks)), sonId);
         return true;
     }
-    
-    // Emlak güncelle
-    public boolean emlakGuncelle(int id, String ad, String konum, double fiyat, double alan, String tip, String aciklama) {
-        Emlak eskiEmlak = emlakBul(id);
-        if (eskiEmlak == null) {
+
+    public boolean favoriDurumunuDegistir(int id) {
+        int indeks = ilanIndeksi(id);
+        if (indeks < 0) {
             return false;
         }
-        
-        // Ağaçtan eski verileri kaldır
-        agac.sil(eskiEmlak);
-        
-        // Eski değerleri sakla (undo için)
-        Emlak yedek = new Emlak(
-            eskiEmlak.getId(),
-            eskiEmlak.getAd(),
-            eskiEmlak.getKonum(),
-            eskiEmlak.getFiyat(),
-            eskiEmlak.getAlan(),
-            eskiEmlak.getTip(),
-            eskiEmlak.getAciklama()
-        );
-        yedek.setFavorilerde(eskiEmlak.isFavosilerde());
-        yedek.setEklemeTarihi(eskiEmlak.getEklemeTarihi());
-        
-        // Yeni değerleri ayarla
-        eskiEmlak.setAd(ad);
-        eskiEmlak.setKonum(konum);
-        eskiEmlak.setFiyat(fiyat);
-        eskiEmlak.setAlan(alan);
-        eskiEmlak.setTip(tip);
-        eskiEmlak.setAciklama(aciklama);
-        
-        // Ağaca yeni verileri ekle
-        agac.ekle(eskiEmlak);
-        
-        geriyeAlYinele.guncellemeKayitEkle(yedek, eskiEmlak);
-        islemEkle("Emlak güncellendi: " + ad);
-        
-        kaydet();
+        Emlak onceki = ilanlar.al(indeks);
+        Emlak sonraki = new Emlak(onceki);
+        sonraki.setFavorilerde(!onceki.isFavosilerde());
+        String aciklama = sonraki.isFavosilerde() ? "Favorilere eklendi: " : "Favorilerden çıkarıldı: ";
+        yeniIslem(new Islem(aciklama + sonraki.getAd(), new Degisiklik(onceki, sonraki, indeks)), sonId);
         return true;
     }
-    
-    // ID'ye göre emlak bul - O(n)
+
+    public boolean favorileriTemizle() {
+        List<Degisiklik> degisiklikler = new ArrayList<>();
+        int indeks = 0;
+        for (Emlak ilan : ilanlar) {
+            if (ilan.isFavosilerde()) {
+                Emlak sonraki = new Emlak(ilan);
+                sonraki.setFavorilerde(false);
+                degisiklikler.add(new Degisiklik(ilan, sonraki, indeks));
+            }
+            indeks++;
+        }
+        if (degisiklikler.isEmpty()) {
+            return false;
+        }
+        yeniIslem(new Islem("Favoriler temizlendi", degisiklikler), sonId);
+        return true;
+    }
+
     public Emlak emlakBul(int id) {
-        for (Emlak emlak : tumEmlaklar) {
-            if (emlak.getId() == id) {
-                return emlak;
+        for (Emlak ilan : ilanlar) {
+            if (ilan.getId() == id) {
+                return new Emlak(ilan);
             }
         }
         return null;
     }
-    
-    // Ada göre emlak ara (Doğrusal Arama) - O(n)
-    public List<Emlak> adaGoreAra(String ad) {
-        List<Emlak> sonuclar = new ArrayList<>();
-        String adKucuk = ad.toLowerCase();
-        
-        for (Emlak emlak : tumEmlaklar) {
-            if (emlak.getAd().toLowerCase().contains(adKucuk)) {
-                sonuclar.add(emlak);
+
+    public List<Emlak> tumEmlaklar() {
+        return ara("", "", null, 0, Double.MAX_VALUE, 0, Double.MAX_VALUE, Siralama.VARSAYILAN);
+    }
+
+    public List<Emlak> ara(String ad, String konum, String tip, double minFiyat, double maxFiyat,
+                           double minAlan, double maxAlan, Siralama siralama) {
+        String arananAd = aramaMetni(ad);
+        String arananKonum = aramaMetni(konum);
+        List<Emlak> sonuc = new ArrayList<>();
+        for (Emlak ilan : ilanlar) {
+            if (aramaMetni(ilan.getAd()).contains(arananAd)
+                    && aramaMetni(ilan.getKonum()).contains(arananKonum)
+                    && (tip == null || tip.equals(ilan.getTip()))
+                    && ilan.getFiyat() >= minFiyat && ilan.getFiyat() <= maxFiyat
+                    && ilan.getAlan() >= minAlan && ilan.getAlan() <= maxAlan) {
+                sonuc.add(new Emlak(ilan));
             }
         }
-        
-        return sonuclar;
-    }
-    
-    // Konuma göre ara
-    public List<Emlak> konumaGoreAra(String konum) {
-        List<Emlak> sonuclar = new ArrayList<>();
-        String konumKucuk = konum.toLowerCase();
-        
-        for (Emlak emlak : tumEmlaklar) {
-            if (emlak.getKonum().toLowerCase().contains(konumKucuk)) {
-                sonuclar.add(emlak);
+        switch (siralama) {
+            case FIYAT_ARTAN -> AramaVeSiralamaAlg.listeSira(sonuc);
+            case FIYAT_AZALAN -> {
+                AramaVeSiralamaAlg.listeSira(sonuc);
+                Collections.reverse(sonuc);
             }
+            case ALAN_ARTAN -> sonuc.sort(Comparator.comparingDouble(Emlak::getAlan));
+            case ORAN_ARTAN -> sonuc.sort(Comparator.comparingDouble(Emlak::getFiyatAlanOrani));
+            case VARSAYILAN -> { }
         }
-        
-        return sonuclar;
+        return sonuc;
     }
-    
-    // Fiyat aralığında ara
-    public List<Emlak> fiyatAraligindaAra(double minFiyat, double maxFiyat) {
-        List<Emlak> sonuclar = new ArrayList<>();
-        
-        for (Emlak emlak : tumEmlaklar) {
-            if (emlak.getFiyat() >= minFiyat && emlak.getFiyat() <= maxFiyat) {
-                sonuclar.add(emlak);
-            }
-        }
-        
-        return sonuclar;
-    }
-    
-    // Alan aralığında ara
-    public List<Emlak> alanAraligindaAra(double minAlan, double maxAlan) {
-        List<Emlak> sonuclar = new ArrayList<>();
-        
-        for (Emlak emlak : tumEmlaklar) {
-            if (emlak.getAlan() >= minAlan && emlak.getAlan() <= maxAlan) {
-                sonuclar.add(emlak);
-            }
-        }
-        
-        return sonuclar;
-    }
-    
-    // Tipe göre filtrele
-    public List<Emlak> tipeGoreFiltrele(String tip) {
-        List<Emlak> sonuclar = new ArrayList<>();
-        
-        for (Emlak emlak : tumEmlaklar) {
-            if (emlak.getTip().equalsIgnoreCase(tip)) {
-                sonuclar.add(emlak);
-            }
-        }
-        
-        return sonuclar;
-    }
-    
-    // Fiyata göre sırala (Artan)
-    public List<Emlak> fiyataSiraArtanHali() {
-        List<Emlak> liste = new ArrayList<>();
-        for (Emlak emlak : tumEmlaklar) {
-            liste.add(emlak);
-        }
-        
-        AramaVeSiralamaAlg.listeSira(liste);
-        return liste;
-    }
-    
-    // Fiyata göre sırala (Azalan)
-    public List<Emlak> fiyataSiraAzalanHali() {
-        List<Emlak> liste = fiyataSiraArtanHali();
-        
-        // Ters çevir
-        for (int i = 0; i < liste.size() / 2; i++) {
-            Emlak temp = liste.get(i);
-            liste.set(i, liste.get(liste.size() - 1 - i));
-            liste.set(liste.size() - 1 - i, temp);
-        }
-        
-        return liste;
-    }
-    
-    // Alan'a göre sırala (Artan)
-    public List<Emlak> alanaGoreSiraArtanHali() {
-        List<Emlak> liste = new ArrayList<>();
-        for (Emlak emlak : tumEmlaklar) {
-            liste.add(emlak);
-        }
-        
-        // Alan'a göre manuel sıralama (Bubble Sort)
-        for (int i = 0; i < liste.size() - 1; i++) {
-            for (int j = 0; j < liste.size() - i - 1; j++) {
-                if (liste.get(j).getAlan() > liste.get(j + 1).getAlan()) {
-                    Emlak temp = liste.get(j);
-                    liste.set(j, liste.get(j + 1));
-                    liste.set(j + 1, temp);
-                }
-            }
-        }
-        
-        return liste;
-    }
-    
-    // Fiyat/Alan oranına göre sırala
-    public List<Emlak> fiyatAlanOraninaGoreSirala() {
-        List<Emlak> liste = new ArrayList<>();
-        for (Emlak emlak : tumEmlaklar) {
-            liste.add(emlak);
-        }
-        
-        // Orana göre sıralama
-        for (int i = 0; i < liste.size() - 1; i++) {
-            for (int j = 0; j < liste.size() - i - 1; j++) {
-                if (liste.get(j).getFiyatAlanOrani() > liste.get(j + 1).getFiyatAlanOrani()) {
-                    Emlak temp = liste.get(j);
-                    liste.set(j, liste.get(j + 1));
-                    liste.set(j + 1, temp);
-                }
-            }
-        }
-        
-        return liste;
-    }
-    
-    // Favorilere ekle
-    public void favoriEkle(int id) {
-        Emlak emlak = emlakBul(id);
-        if (emlak != null && !emlak.isFavosilerde()) {
-            emlak.setFavorilerde(true);
-            geriyeAlYinele.kayitEkle(GeriyeAlYineleSistemi.IslemTuru.FAVORI_EKLE, emlak);
-            islemEkle("Favorilere eklendi: " + emlak.getAd());
-            kaydet();
-        }
-    }
-    
-    // Favorilerden çıkar
-    public void favoriKaldir(int id) {
-        Emlak emlak = emlakBul(id);
-        if (emlak != null && emlak.isFavosilerde()) {
-            emlak.setFavorilerde(false);
-            geriyeAlYinele.kayitEkle(GeriyeAlYineleSistemi.IslemTuru.FAVORI_KALDIR, emlak);
-            islemEkle("Favorilerden çıkarıldı: " + emlak.getAd());
-            kaydet();
-        }
-    }
-    
-    // Favorileri getir
+
     public List<Emlak> favorileriGetir() {
         List<Emlak> favoriler = new ArrayList<>();
-        for (Emlak emlak : tumEmlaklar) {
-            if (emlak.isFavosilerde()) {
-                favoriler.add(emlak);
+        for (Emlak ilan : ilanlar) {
+            if (ilan.isFavosilerde()) {
+                favoriler.add(new Emlak(ilan));
             }
         }
         return favoriler;
     }
-    
-    // Geri al
-    public boolean gerialYap() {
-        GeriyeAlYineleSistemi.IslemBilgisi bilgi = geriyeAlYinele.getIslemBilgisi(geriyeAlYinele.gerialYapılabilirMi());
-        
-        if (bilgi == null) {
-            return false;
-        }
-        
-        switch (bilgi.tur) {
-            case EKLE:
-                tumEmlaklar.sil(bilgi.emlak);
-                agac.sil(bilgi.emlak);
-                break;
-            case SIL:
-                tumEmlaklar.sonaEkle(bilgi.emlak);
-                agac.ekle(bilgi.emlak);
-                break;
-            case GUNCELLE:
-                agac.sil(bilgi.emlak);
-                tumEmlaklar.sil(bilgi.emlak);
-                tumEmlaklar.sonaEkle(bilgi.eskiEmlak);
-                agac.ekle(bilgi.eskiEmlak);
-                break;
-            case FAVORI_EKLE:
-                bilgi.emlak.setFavorilerde(false);
-                break;
-            case FAVORI_KALDIR:
-                bilgi.emlak.setFavorilerde(true);
-                break;
-        }
-        
-        geriyeAlYinele.gerialYap();
-        islemEkle("Geri alındı: " + bilgi.tur.getAciklama());
-        kaydet();
-        return true;
-    }
-    
-    // Yinele
-    public boolean yineleYap() {
-        GeriyeAlYineleSistemi.IslemBilgisi bilgi = geriyeAlYinele.getIslemBilgisi(geriyeAlYinele.yineleYapılabilirMi());
-        
-        if (bilgi == null) {
-            return false;
-        }
-        
-        switch (bilgi.tur) {
-            case EKLE:
-                tumEmlaklar.sonaEkle(bilgi.emlak);
-                agac.ekle(bilgi.emlak);
-                break;
-            case SIL:
-                tumEmlaklar.sil(bilgi.emlak);
-                agac.sil(bilgi.emlak);
-                break;
-            case GUNCELLE:
-                agac.sil(bilgi.eskiEmlak);
-                tumEmlaklar.sil(bilgi.eskiEmlak);
-                tumEmlaklar.sonaEkle(bilgi.emlak);
-                agac.ekle(bilgi.emlak);
-                break;
-            case FAVORI_EKLE:
-                bilgi.emlak.setFavorilerde(true);
-                break;
-            case FAVORI_KALDIR:
-                bilgi.emlak.setFavorilerde(false);
-                break;
-        }
-        
-        geriyeAlYinele.yineleYap();
-        islemEkle("Yinelendi: " + bilgi.tur.getAciklama());
-        kaydet();
-        return true;
-    }
-    
-    // Geri al yapılabilir mi
-    public boolean gerialYapilabilir() {
-        return geriyeAlYinele.gerialYapilabilir();
-    }
-    
-    // Yinele yapılabilir mi
-    public boolean yineleYapilabilir() {
-        return geriyeAlYinele.yineleYapilabilir();
-    }
-    
-    // Son işlem açıklaması
-    public String sonIslemAciklama() {
-        return geriyeAlYinele.sonIslemAciklama();
-    }
-    
-    // Geri alınacak işlem açıklaması
-    public String geriAlacakIslemAciklama() {
-        return geriyeAlYinele.geriAlacakIslemAciklama();
-    }
-    
-    // Tüm emlakları getir
-    public BaglıListe<Emlak> tumEmlaklar() {
-        return tumEmlaklar;
-    }
-    
-    // Emlak sayısı
-    public int emlakSayisi() {
-        return tumEmlaklar.boyut();
-    }
-    
-    // Tüm tip çeşitlerini getir
-    public List<String> tumTipCesitleri() {
-        List<String> tipler = new ArrayList<>();
-        for (Emlak emlak : tumEmlaklar) {
-            if (!tipler.contains(emlak.getTip())) {
-                tipler.add(emlak.getTip());
-            }
+
+    public Set<String> tumTipCesitleri() {
+        Set<String> tipler = new LinkedHashSet<>();
+        for (Emlak ilan : ilanlar) {
+            tipler.add(ilan.getTip());
         }
         return tipler;
     }
-    
-    // Tüm konumları getir
-    public List<String> tumKonumlar() {
-        List<String> konumlar = new ArrayList<>();
-        for (Emlak emlak : tumEmlaklar) {
-            if (!konumlar.contains(emlak.getKonum())) {
-                konumlar.add(emlak.getKonum());
+
+    public Istatistikler getIstatistikler() {
+        double ortalamaFiyat = 0;
+        double ortalamaAlan = 0;
+        int favoriler = 0;
+        int adet = 0;
+        for (Emlak ilan : ilanlar) {
+            adet++;
+            ortalamaFiyat += (ilan.getFiyat() - ortalamaFiyat) / adet;
+            ortalamaAlan += (ilan.getAlan() - ortalamaAlan) / adet;
+            if (ilan.isFavosilerde()) {
+                favoriler++;
             }
         }
-        return konumlar;
-    }
-    
-    // İstatistikleri getir
-    public Map getIstatistikler() {
-        Map istatistikler = new Map();
-        
-        if (tumEmlaklar.boyut() == 0) {
-            return istatistikler;
+        if (adet == 0) {
+            return new Istatistikler(0, 0, 0, 0, 0, 0);
         }
-        
-        double toplamFiyat = 0;
-        double toplamAlan = 0;
-        double minFiyat = Double.MAX_VALUE;
-        double maxFiyat = 0;
-        double minAlan = Double.MAX_VALUE;
-        double maxAlan = 0;
-        int favoriSayisi = 0;
-        
-        for (Emlak emlak : tumEmlaklar) {
-            toplamFiyat += emlak.getFiyat();
-            toplamAlan += emlak.getAlan();
-            minFiyat = Math.min(minFiyat, emlak.getFiyat());
-            maxFiyat = Math.max(maxFiyat, emlak.getFiyat());
-            minAlan = Math.min(minAlan, emlak.getAlan());
-            maxAlan = Math.max(maxAlan, emlak.getAlan());
-            if (emlak.isFavosilerde()) {
-                favoriSayisi++;
+        return new Istatistikler(adet, favoriler, ortalamaFiyat, ortalamaAlan,
+                fiyatAgaci.enKucuk().getFiyat(), fiyatAgaci.enBuyuk().getFiyat());
+    }
+
+    public List<String> sonIslemler() {
+        List<String> sonuc = new ArrayList<>();
+        sonIslemler.forEach(sonuc::add);
+        Collections.reverse(sonuc);
+        return sonuc;
+    }
+
+    public boolean gerialYapilabilir() {
+        return gecmis.bekleyenGeriAl() != null;
+    }
+
+    public boolean yineleYapilabilir() {
+        return gecmis.bekleyenYinele() != null;
+    }
+
+    public boolean gerialYap() {
+        Islem islem = gecmis.bekleyenGeriAl();
+        if (islem == null) {
+            return false;
+        }
+        uygula(islem, true, sonId);
+        gecmis.geriAlindi();
+        islemEkle("Geri alındı: " + islem.aciklama());
+        return true;
+    }
+
+    public boolean yineleYap() {
+        Islem islem = gecmis.bekleyenYinele();
+        if (islem == null) {
+            return false;
+        }
+        uygula(islem, false, sonId);
+        gecmis.yinelendi();
+        islemEkle("Yinelendi: " + islem.aciklama());
+        return true;
+    }
+
+    private static Emlak yeniIlan(int id, String ad, String konum, double fiyat, double alan,
+                                  String tip, String aciklama) {
+        return new Emlak(id, ad.strip(), konum.strip(), fiyat, alan, tip.strip(), aciklama == null ? "" : aciklama);
+    }
+
+    private static String aramaMetni(String deger) {
+        return Normalizer.normalize(deger.strip(), Normalizer.Form.NFC).toLowerCase(TURKCE);
+    }
+
+    private int ilanIndeksi(int id) {
+        int indeks = 0;
+        for (Emlak ilan : ilanlar) {
+            if (ilan.getId() == id) {
+                return indeks;
+            }
+            indeks++;
+        }
+        return -1;
+    }
+
+    private void yeniIslem(Islem islem, int yeniSonId) {
+        uygula(islem, false, yeniSonId);
+        gecmis.kayitEkle(islem);
+        islemEkle(islem.aciklama());
+    }
+
+    private void uygula(Islem islem, boolean geriye, int yeniSonId) {
+        List<Emlak> taslak = new ArrayList<>();
+        ilanlar.forEach(taslak::add);
+        for (Degisiklik degisiklik : islem.degisiklikler()) {
+            Emlak kaynak = geriye ? degisiklik.sonraki() : degisiklik.onceki();
+            Emlak hedef = geriye ? degisiklik.onceki() : degisiklik.sonraki();
+            if (hedef == null) {
+                taslak.remove(degisiklik.indeks());
+            } else if (kaynak == null) {
+                taslak.add(degisiklik.indeks(), hedef);
+            } else {
+                taslak.set(degisiklik.indeks(), hedef);
             }
         }
-        
-        istatistikler.put("toplam_emlak", tumEmlaklar.boyut());
-        istatistikler.put("ortalama_fiyat", toplamFiyat / tumEmlaklar.boyut());
-        istatistikler.put("ortalama_alan", toplamAlan / tumEmlaklar.boyut());
-        istatistikler.put("min_fiyat", minFiyat);
-        istatistikler.put("max_fiyat", maxFiyat);
-        istatistikler.put("min_alan", minAlan);
-        istatistikler.put("max_alan", maxAlan);
-        istatistikler.put("favori_sayisi", favoriSayisi);
-        
-        return istatistikler;
+
+        BaglıListe<Emlak> yeniIlanlar = new BaglıListe<>();
+        taslak.forEach(yeniIlanlar::sonaEkle);
+        IkiliAramaAgaci<Emlak> yeniAgac = fiyatAgaciOlustur(yeniIlanlar);
+        try {
+            dosyaIcerigi = VeriYukleme.kaydet(dosya, yeniIlanlar, yeniSonId, dosyaIcerigi);
+        } catch (IOException e) {
+            throw new UncheckedIOException("İlan dosyası kaydedilemedi: " + e.getMessage(), e);
+        }
+        ilanlar = yeniIlanlar;
+        fiyatAgaci = yeniAgac;
+        sonId = yeniSonId;
     }
-    
-    // İşlem ekle (Kuyruk kullanarak son işlemleri takip et)
-    private void islemEkle(String islem) {
-        if (sonIslemler.boyut() >= MAX_SON_ISLEM) {
+
+    private static IkiliAramaAgaci<Emlak> fiyatAgaciOlustur(Iterable<Emlak> ilanlar) {
+        List<Emlak> sirali = new ArrayList<>();
+        ilanlar.forEach(sirali::add);
+        AramaVeSiralamaAlg.listeSira(sirali);
+        IkiliAramaAgaci<Emlak> agac = new IkiliAramaAgaci<>();
+        dengeliEkle(agac, sirali, 0, sirali.size());
+        return agac;
+    }
+
+    private static void dengeliEkle(IkiliAramaAgaci<Emlak> agac, List<Emlak> sirali, int bas, int son) {
+        if (bas >= son) {
+            return;
+        }
+        int orta = bas + (son - bas) / 2;
+        agac.ekle(sirali.get(orta));
+        dengeliEkle(agac, sirali, bas, orta);
+        dengeliEkle(agac, sirali, orta + 1, son);
+    }
+
+    private void islemEkle(String aciklama) {
+        if (sonIslemler.boyut() == MAX_SON_ISLEM) {
             sonIslemler.cikart();
         }
-        sonIslemler.ekle(islem);
-    }
-    
-    // Son işlemleri getir
-    public List<String> sonIslemler() {
-        List<String> islemler = new ArrayList<>();
-        for (String islem : sonIslemler) {
-            islemler.add(0, islem); // Tersten ekle (en son en başta)
-        }
-        return islemler;
-    }
-    
-    // Veri yükle
-    private void yukle() {
-        tumEmlaklar = VeriYukleme.yükle();
-        
-        // Ağacı yeniden kur
-        for (Emlak emlak : tumEmlaklar) {
-            agac.ekle(emlak);
-            if (emlak.getId() > sonId) {
-                sonId = emlak.getId();
-            }
-        }
-    }
-    
-    // Veri kaydet
-    private void kaydet() {
-        VeriYukleme.kaydet(tumEmlaklar);
-    }
-    
-    // Tüm verileri temizle
-    public void hepsiTemizle() {
-        tumEmlaklar.temizle();
-        agac.temizle();
-        geriyeAlYinele.temizle();
-        sonId = 0;
-        kaydet();
-    }
-    
-    // Simple Map sınıfı (HashMap alternatifi)
-    public static class Map {
-        private List<String> anahtarlar = new ArrayList<>();
-        private List<Object> degerler = new ArrayList<>();
-        
-        public void put(String anahtar, Object deger) {
-            int indeks = anahtarlar.indexOf(anahtar);
-            if (indeks >= 0) {
-                degerler.set(indeks, deger);
-            } else {
-                anahtarlar.add(anahtar);
-                degerler.add(deger);
-            }
-        }
-        
-        public Object get(String anahtar) {
-            int indeks = anahtarlar.indexOf(anahtar);
-            if (indeks >= 0) {
-                return degerler.get(indeks);
-            }
-            return null;
-        }
+        sonIslemler.ekle(aciklama);
     }
 }

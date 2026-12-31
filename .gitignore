@@ -42,11 +42,13 @@ gradle-app.setting
 # Proje dosyaları
 *.log
 *.txt
+!/examples/ilanlar.txt
 !README.md
 !LICENSE
 
 # Veri dosyaları
-data/ilanlar.txt
+/data/
+.*.lock
 
 # Geçici dosyalar
 *.tmp
